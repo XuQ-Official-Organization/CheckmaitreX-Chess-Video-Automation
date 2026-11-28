@@ -1,6 +1,5 @@
 export interface Env {
   AI: Ai;
-  VIDEOS: R2Bucket;
   DB: D1Database;
 
   BRAND_NAME: string;
@@ -21,8 +20,6 @@ export interface Env {
 
   META_APP_ID?: string;
   META_APP_SECRET?: string;
-  THREADS_APP_ID?: string;
-  THREADS_APP_SECRET?: string;
   TIKTOK_CLIENT_KEY?: string;
   TIKTOK_CLIENT_SECRET?: string;
   X_CLIENT_ID?: string;
@@ -37,7 +34,8 @@ export interface NarrationSegment {
 }
 
 export interface RenderSegment extends NarrationSegment {
-  audioKey: string;
+  /** MP3 bytes, base64-encoded. No object storage is involved. */
+  audioBase64: string;
 }
 
 export interface RenderPayload {
@@ -57,6 +55,12 @@ export interface RenderPayload {
 
 export interface RenderResult {
   variants: {
+    landscape: string;
+    vertical: string;
+    verticalShort: string | null;
+  };
+  /** Local paths on the runner. Used by publish.py, never stored. */
+  files?: {
     landscape: string;
     vertical: string;
     verticalShort: string | null;
