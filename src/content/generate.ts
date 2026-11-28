@@ -324,6 +324,14 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
       ? raw.moves.map((m) => String(m).trim()).filter((m) => m !== "")
       : [];
 
+    const angleShapeValid = opts.angle.id === "position"
+      ? startFen !== null && moves.length >= 4 && moves.length <= 8
+      : startFen === null && moves.length >= 8 && moves.length <= 24;
+    if (!angleShapeValid) {
+      feedback = "the startFen or move count does not match the " + opts.angle.id + " angle requirements";
+      continue;
+    }
+
     const check = validateLine(startFen, moves);
     if (!check.ok) {
       feedback = check.error ?? "the move line was rejected";
