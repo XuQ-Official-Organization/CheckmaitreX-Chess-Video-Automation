@@ -187,7 +187,7 @@ def draw_board(board, size, last_move, animated_move=None, progress=1.0):
     stroke = max(1, int(sq * 0.03))
 
     for square, piece in board.piece_map().items():
-        if animated_move is not None and square == animated_move.to_square:
+        if animated_move is not None and square in (animated_move.from_square, animated_move.to_square):
             continue
         f = chess.square_file(square)
         r = chess.square_rank(square)
