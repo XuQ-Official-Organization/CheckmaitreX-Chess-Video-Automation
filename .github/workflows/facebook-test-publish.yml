@@ -1,0 +1,163 @@
+name: One-time Facebook test publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Test content angle"
+        required: true
+        type: choice
+        options:
+          - "0"
+          - "1"
+          - "2"
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-time-facebook-test-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-one-facebook-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the enhanced code
+        uses: actions/checkout@v4
+        with:
+          ref: quality/enhance-1-3min-video
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install application dependencies
+        run: |
+          npm install --no-package-lock --legacy-peer-deps
+          pip install -r render/requirements.txt
+
+      - name: Deploy the corrected Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "96ca1d65d1a3c5be5038b636d0ef4986"
+        run: npx wrangler deploy
+
+      - name: Request exactly one test job
+        id: job
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          SLOT: ${{ inputs.slot }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing"; exit 1; }
+          test -n "$API_TOKEN" || { echo "API_TOKEN secret is missing"; exit 1; }
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
+            -H "x-api-token: $API_TOKEN" -o job.json
+          cat job.json
+          STATUS=$(jq -r '.status // empty' job.json)
+          if [ "$STATUS" != "ready" ]; then
+            echo "Worker did not return a fresh renderable job: $STATUS"
+            exit 1
+          fi
+          jq '.payload' job.json > payload.json
+          jq -r '.jobId' job.json > job_id
+          jq '{title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
+
+      - name: Render and validate the video
+        run: python render/render.py payload.json result.json
+
+      - name: Save the rendered video record
+        id: complete
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          JOB_ID=$(cat job_id)
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/complete" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @result.json -o complete.json
+          cat complete.json
+          echo "video_id=$(jq -r '.videoId' complete.json)" >> "$GITHUB_OUTPUT"
+          echo "review_status=$(jq -r '.reviewStatus' complete.json)" >> "$GITHUB_OUTPUT"
+          test "$(jq -r '.reviewStatus' complete.json)" = "approved"
+
+      - name: Load connected account metadata
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS "$WORKER_URL/api/accounts" \
+            -H "x-api-token: $API_TOKEN" -o accounts.json
+          jq -e '.facebook' accounts.json >/dev/null
+
+      - name: Publish to Facebook only
+        env:
+          PUBLISH_ONLY: facebook
+        run: python render/publish.py result.json accounts.json video.json
+
+      - name: Verify Facebook published successfully
+        id: verify
+        run: |
+          set -euo pipefail
+          jq -e '.[] | select(.platform == "facebook" and .status == "posted" and (.post_url | type == "string") and (.post_url | length > 0))' posts.json
+          POST_URL=$(jq -r '.[] | select(.platform == "facebook" and .status == "posted") | .post_url' posts.json)
+          echo "post_url=$POST_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Record publishing result
+        if: always() && steps.complete.outputs.video_id != ''
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          VIDEO_ID: ${{ steps.complete.outputs.video_id }}
+        run: |
+          set -euo pipefail
+          if [ ! -f posts.json ]; then echo '[]' > posts.json; fi
+          jq --arg id "$VIDEO_ID" '{videoId: $id, posts: .}' posts.json > report.json
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/posts" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @report.json
+
+      - name: Mark failed job in Worker
+        if: failure() && steps.job.outcome == 'success' && steps.complete.outcome != 'success'
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          JOB_ID=$(cat job_id 2>/dev/null || echo "")
+          if [ -n "$JOB_ID" ]; then
+            curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/fail" \
+              -H "x-api-token: $API_TOKEN" \
+              -H "content-type: application/json" \
+              -d '{"error":"manual Facebook test workflow failed; inspect GitHub Actions logs"}'
+          fi
+
+      - name: Publish result summary
+        if: always()
+        run: |
+          {
+            echo "## Facebook test publishing"
+            if [ -n "${{ steps.verify.outputs.post_url }}" ]; then
+              echo "Facebook post: ${{ steps.verify.outputs.post_url }}"
+            else
+              echo "Facebook post was not verified. Open the failed step logs for details."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
