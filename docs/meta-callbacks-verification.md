@@ -21,6 +21,8 @@ On a matching request, the handler deletes:
 
 It does not delete shared generated videos or records for other platforms because the current schema does not associate those resources with an individual Facebook user.
 
+Existing Facebook connections created before this branch will not have the owner ID in their metadata. Those accounts must be reconnected through Facebook OAuth after the code is deployed. Until then, a callback will fail closed rather than claim that deletion completed without being able to identify the owner.
+
 ## Database migration
 
 Apply `migrations/0002_meta_data_deletion_requests.sql` to the target D1 database before deploying this branch. The migration only creates the deletion-status table and index; it does not drop or rewrite existing tables.
