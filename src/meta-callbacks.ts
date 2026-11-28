@@ -94,6 +94,11 @@ async function removeFacebookUserData(env: Env, userId: string): Promise<void> {
     throw new Error("Facebook account ownership metadata is invalid");
   }
 
+  if (typeof extra.facebookUserId !== "string" || extra.facebookUserId.length === 0) {
+    // Older connections were saved before owner IDs were recorded. Never report
+    // deletion as complete until the account can be mapped to its Meta user.
+    throw new Error("Facebook account must be reconnected before its owner can be verified");
+  }
   if (extra.facebookUserId !== userId) return;
 
   await env.DB.batch([
