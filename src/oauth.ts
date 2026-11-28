@@ -318,20 +318,38 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   const auth = { authorization: `Bearer ${accessToken}` };
 
   if (platform.id === "facebook") {
-    const response = await fetch(
-      `https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
+    const userResponse = await fetch(
+      "https://graph.facebook.com/v27.0/me?fields=id,name",
+      { headers: auth },
     );
-    const data = (await response.json()) as {
-      data?: Array<{ id: string; name: string; access_token: string }>;
+    const userData = (await userResponse.json()) as {
+      id?: string;
+      name?: string;
+      error?: { message?: string };
     };
+    if (!userResponse.ok || !userData.id) {
+      throw new Error(userData.error?.message ?? "could not verify Facebook user identity");
+    }
 
-    const page = data.data?.[0];
+    const pagesResponse = await fetch(
+      "https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token",
+      { headers: auth },
+    );
+    const pagesData = (await pagesResponse.json()) as {
+      data?: Array<{ id: string; name: string; access_token: string }>;
+      error?: { message?: string };
+    };
+    if (!pagesResponse.ok) {
+      throw new Error(pagesData.error?.message ?? "could not retrieve Facebook Pages");
+    }
+
+    const page = pagesData.data?.[0];
     if (!page) throw new Error("no Facebook Page found for this account");
 
     return {
       name: page.name,
       id: page.id,
-      extra: { pageId: page.id },
+      extra: { pageId: page.id, facebookUserId: userData.id },
       accessTokenOverride: page.access_token,
     };
   }
