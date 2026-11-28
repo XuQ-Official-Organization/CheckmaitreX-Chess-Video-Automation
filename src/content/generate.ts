@@ -135,12 +135,33 @@ function extractJson(text: string): RawPlan | null {
   const end = cleaned.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
   try {
-    return JSON.parse(cleaned.slice(start, end + 1)) as RawPlan;
+    const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as RawPlan)
+      : null;
   } catch {
     return null;
   }
 }
 
+/** Workers AI JSON Mode returns a parsed object; regular text mode returns a string. */
+function extractModelPlan(output: unknown): RawPlan | null {
+  let value = output;
+  if (value && typeof value === "object" && !Array.isArray(value) && "response" in value) {
+    value = (value as { response?: unknown }).response;
+  }
+  if (typeof value === "string") return extractJson(value);
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as RawPlan;
+  return null;
+}
+
+function describeResponseShape(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value !== "object") return typeof value;
+  const keys = Object.keys(value as Record<string, unknown>).slice(0, 8);
+  return keys.length ? "object with keys " + keys.join(", ") : "object without keys";
+}
 function slugify(value: string): string {
   return value
     .toLowerCase()
