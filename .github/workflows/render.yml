@@ -78,7 +78,8 @@ jobs:
         run: python render/render.py payload.json result.json
 
       - name: Record the video
-        if: steps.job.outputs.skip == ''
+        id: complete
+        if: success() && steps.job.outputs.skip == ''
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
@@ -90,9 +91,11 @@ jobs:
             -H "content-type: application/json" \
             --data @result.json -o complete.json
           cat complete.json
+          echo "video_id=$(jq -r '.videoId' complete.json)" >> "$GITHUB_OUTPUT"
+          echo "review_status=$(jq -r '.reviewStatus' complete.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Fetch connected accounts
-        if: steps.job.outputs.skip == ''
+      - name: Publish
+        if: success() && steps.complete.outputs.review_status == 'approved'
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
@@ -101,23 +104,20 @@ jobs:
           curl -sS "$WORKER_URL/api/accounts" \
             -H "x-api-token: $API_TOKEN" -o accounts.json
           jq 'keys' accounts.json
-
-      - name: Publish to the platforms
-        if: steps.job.outputs.skip == ''
-        run: python render/publish.py result.json accounts.json video.json
+          python render/publish.py result.json accounts.json video.json
 
       - name: Report the results
-        if: always() && steps.job.outputs.skip == ''
+        if: always() && steps.complete.outputs.video_id != ''
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
+          VIDEO_ID: ${{ steps.complete.outputs.video_id }}
         run: |
           set -euo pipefail
           if [ ! -f posts.json ]; then
             echo '[]' > posts.json
           fi
-          JOB_ID=$(cat job_id)
-          jq --arg id "$JOB_ID" '{videoId: $id, posts: .}' posts.json > report.json
+          jq --arg id "$VIDEO_ID" '{videoId: $id, posts: .}' posts.json > report.json
           curl -sS -X POST "$WORKER_URL/api/posts" \
             -H "x-api-token: $API_TOKEN" \
             -H "content-type: application/json" \
