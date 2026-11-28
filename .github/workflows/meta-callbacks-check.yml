@@ -1,4 +1,4 @@
-name: Meta Callback Typecheck
+name: Meta Callback Checks
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - feat/meta-privacy-callbacks
     paths:
       - "src/**"
+      - "tests/**"
       - "migrations/**"
       - ".github/workflows/meta-callbacks-check.yml"
       - "package.json"
@@ -15,8 +16,8 @@ permissions:
   contents: read
 
 jobs:
-  typecheck:
-    name: TypeScript validation (no deployment)
+  validate:
+    name: TypeScript and Meta callback tests (no deployment)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,3 +34,6 @@ jobs:
 
       - name: Run TypeScript check
         run: npm run typecheck
+
+      - name: Run callback tests
+        run: npm test
