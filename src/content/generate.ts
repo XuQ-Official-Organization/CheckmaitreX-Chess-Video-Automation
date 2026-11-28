@@ -317,7 +317,18 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
 
     const segments = normalizeSegments(raw.segments, moves.length);
     if (!segments) {
-      feedback = `segments must be ${MIN_SEGMENTS} to ${MAX_SEGMENTS} items, each with non-empty text and a moveIndex inside the move list`;
+      feedback = "segments must be " + MIN_SEGMENTS + " to " + MAX_SEGMENTS + " valid items with non-empty text and moveIndex values inside the move list";
+      continue;
+    }
+
+    const narrationWords = segments.reduce(
+      (total, segment) => total + segment.text.split(/\s+/).filter(Boolean).length,
+      0,
+    );
+    const minWords = Math.floor(opts.targetSeconds * MIN_WORDS_PER_SECOND);
+    const maxWords = Math.ceil(opts.targetSeconds * MAX_WORDS_PER_SECOND);
+    if (narrationWords < minWords || narrationWords > maxWords) {
+      feedback = "narration must contain " + minWords + "-" + maxWords + " words for the " + opts.targetSeconds + "-second target; got " + narrationWords;
       continue;
     }
 
