@@ -16,12 +16,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install Node dependencies
-        run: npm ci
+        run: npm install --no-package-lock
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Install renderer dependencies
