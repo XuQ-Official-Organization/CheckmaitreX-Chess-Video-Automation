@@ -51,6 +51,10 @@ LEAD_IN = 2.5
 GAP = 0.35
 TAIL = 3.0
 FPS = 30
+ANIMATION_FRAMES = 8
+ANIMATION_SECONDS = 0.45
+MIN_VIDEO_SECONDS = 60
+MAX_VIDEO_SECONDS = 180
 
 LAYOUT = {
     "landscape": {
@@ -158,7 +162,7 @@ def draw_wrapped(draw, text, fnt, size, fill, x, y, max_width, max_lines):
     return y + len(lines) * step
 
 
-def draw_board(board, size, last_move):
+def draw_board(board, size, last_move, animated_move=None, progress=1.0):
     img = Image.new("RGB", (size, size), LIGHT)
     draw = ImageDraw.Draw(img, "RGBA")
     sq = size // 8
@@ -183,6 +187,8 @@ def draw_board(board, size, last_move):
     stroke = max(1, int(sq * 0.03))
 
     for square, piece in board.piece_map().items():
+        if animated_move is not None and square in (animated_move.from_square, animated_move.to_square):
+            continue
         f = chess.square_file(square)
         r = chess.square_rank(square)
         cx = f * sq + sq / 2
@@ -204,10 +210,52 @@ def draw_board(board, size, last_move):
             anchor="mm",
         )
 
+    if animated_move is not None:
+        piece = board.piece_at(animated_move.to_square)
+        if piece is not None:
+            start_x = (chess.square_file(animated_move.from_square) + 0.5) * sq
+            start_y = (7 - chess.square_rank(animated_move.from_square) + 0.5) * sq
+            end_x = (chess.square_file(animated_move.to_square) + 0.5) * sq
+            end_y = (7 - chess.square_rank(animated_move.to_square) + 0.5) * sq
+            eased = progress * progress * (3 - 2 * progress)
+            cx = start_x + (end_x - start_x) * eased
+            cy = start_y + (end_y - start_y) * eased
+            glyph = GLYPHS[piece.symbol().lower()]
+            if piece.color == chess.WHITE:
+                fill, outline = (255, 255, 255), (20, 20, 20)
+            else:
+                fill, outline = (20, 20, 20), (255, 255, 255)
+            draw.text(
+                (cx + sq * 0.025, cy + sq * 0.035),
+                glyph,
+                font=glyph_font,
+                fill=(0, 0, 0, 100),
+                anchor="mm",
+            )
+            draw.text(
+                (cx, cy),
+                glyph,
+                font=glyph_font,
+                fill=fill,
+                stroke_width=stroke,
+                stroke_fill=outline,
+                anchor="mm",
+            )
+
+    coord_font = font(max(12, int(sq * 0.12)), bold=True)
+    for file_index in range(8):
+        x = file_index * sq + sq - max(5, int(sq * 0.07))
+        y = size - max(4, int(sq * 0.04))
+        draw.text((x, y), chess.FILE_NAMES[file_index], font=coord_font, fill=(35, 35, 35, 210), anchor="rs")
+    for rank_index in range(8):
+        x = max(4, int(sq * 0.04))
+        y = rank_index * sq + max(4, int(sq * 0.04))
+        draw.text((x, y), str(8 - rank_index), font=coord_font, fill=(35, 35, 35, 210))
+
     return img
 
 
-def segment_frame(orientation, payload, board, last_move, caption_text, index, total):
+def segment_frame(orientation, payload, board, last_move, caption_text, index, total, animated_move=None, progress=1.0):
     cfg = LAYOUT[orientation]
     width, height = cfg["size"]
     margin = cfg["margin"]
@@ -246,7 +294,7 @@ def segment_frame(orientation, payload, board, last_move, caption_text, index, t
         1,
     )
 
-    board_img = draw_board(board, cfg["board"], last_move)
+    board_img = draw_board(board, cfg["board"], last_move, animated_move, progress)
     img.paste(board_img, ((width - cfg["board"]) // 2, cfg["board_y"]))
 
     draw_wrapped(
@@ -398,12 +446,35 @@ def build_frames(orientation, payload, positions, last_moves, durations, work):
 
     total = len(payload["segments"])
     for i, segment in enumerate(payload["segments"]):
-        frame = segment_frame(
-            orientation, payload, positions[i], last_moves[i], segment["text"], i, total
-        )
-        path = folder / f"{i + 1:03d}_segment.png"
-        frame.save(path)
-        entries.append((path, durations[i] + GAP))
+        move = last_moves[i]
+        segment_duration = durations[i] + GAP
+        animation_duration = min(ANIMATION_SECONDS, max(0.0, segment_duration - 0.2))
+        if move is not None and animation_duration >= 0.2:
+            frame_duration = animation_duration / ANIMATION_FRAMES
+            for frame_index in range(ANIMATION_FRAMES):
+                progress = (frame_index + 1) / ANIMATION_FRAMES
+                frame = segment_frame(
+                    orientation, payload, positions[i], move, segment["text"], i, total,
+                    animated_move=move, progress=progress,
+                )
+                path = folder / f"{i + 1:03d}_move_{frame_index:02d}.png"
+                frame.save(path)
+                entries.append((path, frame_duration))
+
+            hold = segment_duration - animation_duration
+            frame = segment_frame(
+                orientation, payload, positions[i], move, segment["text"], i, total
+            )
+            path = folder / f"{i + 1:03d}_segment.png"
+            frame.save(path)
+            entries.append((path, hold))
+        else:
+            frame = segment_frame(
+                orientation, payload, positions[i], move, segment["text"], i, total
+            )
+            path = folder / f"{i + 1:03d}_segment.png"
+            frame.save(path)
+            entries.append((path, segment_duration))
 
     path = folder / "999_outro.png"
     outro_card(orientation, payload).save(path)
@@ -504,13 +575,15 @@ def mux(entries, audio, output, work, tag):
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            "medium",
             "-crf",
-            "23",
+            "19",
+            "-af",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
             "-c:a",
             "aac",
             "-b:a",
-            "128k",
+            "192k",
             "-ar",
             "44100",
             "-ac",
@@ -613,6 +686,11 @@ def main():
     )
 
     total = probe(landscape)
+    vertical_total = probe(vertical)
+    if abs(total - vertical_total) > 0.5:
+        raise RuntimeError(f"landscape and vertical durations differ: {total:.2f}s vs {vertical_total:.2f}s")
+    if total < MIN_VIDEO_SECONDS or total > MAX_VIDEO_SECONDS:
+        raise RuntimeError(f"rendered video duration {total:.2f}s is outside the required {MIN_VIDEO_SECONDS}-{MAX_VIDEO_SECONDS}s range")
 
     short = None
     max_short = float(payload.get("verticalShortMaxSec") or 175)

@@ -6,6 +6,7 @@ runner and are discarded when the job ends.
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -263,6 +264,15 @@ PUBLISHERS = {
 }
 
 
+def selected_publishers():
+    requested = os.environ.get("PUBLISH_ONLY", "all").strip().lower()
+    if requested == "all":
+        return PUBLISHERS
+    if requested not in PUBLISHERS:
+        fail(f"unsupported PUBLISH_ONLY value: {requested}")
+    return {requested: PUBLISHERS[requested]}
+
+
 def main():
     result_path = Path(sys.argv[1] if len(sys.argv) > 1 else "result.json")
     accounts_path = Path(sys.argv[2] if len(sys.argv) > 2 else "accounts.json")
@@ -274,7 +284,7 @@ def main():
     files = result.get("files") or {}
 
     posts = []
-    for platform, (variant, publisher) in PUBLISHERS.items():
+    for platform, (variant, publisher) in selected_publishers().items():
         account = accounts.get(platform)
         if not account:
             posts.append({"platform": platform, "status": "not_connected"})

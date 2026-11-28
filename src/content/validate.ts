@@ -51,8 +51,8 @@ export function validateLine(startFen: string | null, moves: string[]): Validati
       return {
         ok: false,
         error:
-          `illegal move "${san}" at ply ${i} in position ${chess.fen()}. ` +
-          `Legal moves here: ${legal.slice(0, 14).join(", ")}`,
+          `illegal move "${san}" at ply ${i}. Side to move: ${chess.turn() === "w" ? "White" : "Black"}. ` +
+          `Exact position: ${chess.fen()}. Choose the next SAN move only from this complete legal-move list: ${legal.join(", ")}`,
       };
     }
   }
