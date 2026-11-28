@@ -57,5 +57,15 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.jsonc
 
-      - name: Confirm existing Worker secrets remain managed separately
-        run: echo "Deployment does not modify Worker secrets. Existing secrets are left unchanged."
+      - name: Verify the deployed Worker health endpoint
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing"; exit 1; }
+          curl --fail-with-body -sS "$WORKER_URL/health" -o health.json
+          cat health.json
+          jq -e '.ok == true' health.json >/dev/null
+
+      - name: Confirm existing Worker secrets remain unchanged
+        run: echo "Deployment did not modify Worker secrets."
