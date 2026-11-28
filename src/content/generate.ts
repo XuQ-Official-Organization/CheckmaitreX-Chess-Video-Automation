@@ -243,6 +243,7 @@ function fallbackContent(opts: GenerateOptions): GeneratedContent {
     contentSource: "fallback",
     attempts: MAX_ATTEMPTS,
   };
+}
 
 // ---------------------------------------------------------------------------
 // Main entry
