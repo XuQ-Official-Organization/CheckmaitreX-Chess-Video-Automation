@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Node dependencies
-        run: npm install --no-package-lock
+        run: npm install --no-package-lock --legacy-peer-deps
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Install renderer dependencies
