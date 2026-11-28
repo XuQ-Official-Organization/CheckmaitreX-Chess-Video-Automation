@@ -135,10 +135,10 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   }
 
   const stored = await env.DB.prepare(
-    "SELECT platform, code_verifier FROM oauth_states WHERE state = ?",
+    "SELECT platform, code_verifier, created_at FROM oauth_states WHERE state = ?",
   )
     .bind(state)
-    .first<{ platform: string; code_verifier: string | null }>();
+    .first<{ platform: string; code_verifier: string | null; created_at: string }>();
 
   if (!stored || stored.platform !== platform.id) {
     return page(
