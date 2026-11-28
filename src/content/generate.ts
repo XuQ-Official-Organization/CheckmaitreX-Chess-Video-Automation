@@ -281,7 +281,7 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
       ? raw.moves.map((m) => String(m).trim()).filter((m) => m !== "")
       : [];
 
-    const positionStartsWithWhite = startFen !== null && startFen.trim().split(/\\s+/)[1] === "w";
+    const positionStartsWithWhite = startFen !== null && startFen.trim().split(/\s+/)[1] === "w";
     const angleShapeValid = opts.angle.id === "position"
       ? startFen !== null && positionStartsWithWhite && moves.length >= 4 && moves.length <= 8
       : startFen === null && moves.length >= 8 && moves.length <= 24;
