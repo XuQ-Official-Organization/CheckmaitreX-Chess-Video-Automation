@@ -215,6 +215,7 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
   let feedback = "";
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    if (feedback) console.warn(`generate: attempt ${attempt} rejected — ${feedback}`);
     const temperature = Math.min(0.4 + attempt * 0.15, 1.0);
 
     let raw: RawPlan | null = null;
@@ -292,5 +293,6 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
     };
   }
 
+  console.warn(`generate: falling back after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
   return fallbackContent(opts);
 }
