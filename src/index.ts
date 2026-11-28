@@ -4,6 +4,11 @@ import { renderReviewPage } from "./review";
 import { renderConnectPage } from "./connect";
 import { beginOAuth, finishOAuth } from "./oauth";
 import { getPublishAccounts } from "./token-refresh";
+import {
+  handleMetaDataDeletion,
+  handleMetaDataDeletionStatus,
+  handleMetaDeauthorization,
+} from "./meta-callbacks";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -76,6 +81,9 @@ export default {
             "/connect",
             "/oauth/start/:platform",
             "/oauth/callback/:platform",
+            "/meta/deauthorize",
+            "/meta/data-deletion",
+            "/meta/data-deletion/status",
           ],
         });
       }
@@ -220,6 +228,18 @@ export default {
       if (path === "/connect" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         return renderConnectPage(env, url, tokenFrom(request, url));
+      }
+
+      if (path === "/meta/deauthorize" && method === "POST") {
+        return handleMetaDeauthorization(request, env);
+      }
+
+      if (path === "/meta/data-deletion" && method === "POST") {
+        return handleMetaDataDeletion(request, env);
+      }
+
+      if (path === "/meta/data-deletion/status" && method === "GET") {
+        return handleMetaDataDeletionStatus(request, env);
       }
 
       const oauthStart = path.match(/^\/oauth\/start\/([a-z]+)$/);
