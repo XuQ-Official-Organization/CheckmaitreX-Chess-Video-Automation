@@ -3,7 +3,7 @@ import { startJob, completeJob, failJob, manilaDay } from "./jobs";
 import { renderReviewPage } from "./review";
 import { renderConnectPage } from "./connect";
 import { beginOAuth, finishOAuth } from "./oauth";
-import { postVideoForVideo } from "./social";
+import { decryptToken } from "./crypto";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -43,63 +43,7 @@ function unauthorized(): Response {
   );
 }
 
-async function serveMedia(env: Env, key: string, request: Request): Promise<Response> {
-  const range = request.headers.get("range");
-
-  if (range) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-    if (match) {
-      const head = await env.VIDEOS.head(key);
-      if (!head) return new Response("Not found", { status: 404 });
-
-      const size = head.size;
-      let start = match[1] === "" ? undefined : Number(match[1]);
-      let end = match[2] === "" ? undefined : Number(match[2]);
-
-      if (start === undefined && end !== undefined) {
-        start = Math.max(0, size - end);
-        end = size - 1;
-      }
-      start = start ?? 0;
-      end = end === undefined ? size - 1 : Math.min(end, size - 1);
-
-      if (start > end || start >= size) {
-        return new Response("Range not satisfiable", {
-          status: 416,
-          headers: { "content-range": `bytes */${size}` },
-        });
-      }
-
-      const object = await env.VIDEOS.get(key, { range: { offset: start, length: end - start + 1 } });
-      if (!object) return new Response("Not found", { status: 404 });
-
-      return new Response(object.body, {
-        status: 206,
-        headers: {
-          "content-type": object.httpMetadata?.contentType ?? "video/mp4",
-          "content-length": String(end - start + 1),
-          "content-range": `bytes ${start}-${end}/${size}`,
-          "accept-ranges": "bytes",
-          "cache-control": "public, max-age=3600",
-        },
-      });
-    }
-  }
-
-  const object = await env.VIDEOS.get(key);
-  if (!object) return new Response("Not found", { status: 404 });
-
-  return new Response(object.body, {
-    headers: {
-      "content-type": object.httpMetadata?.contentType ?? "video/mp4",
-      "content-length": String(object.size),
-      "accept-ranges": "bytes",
-      "cache-control": "public, max-age=3600",
-    },
-  });
-}
-
-export default {
+serveMedia functionexport default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
@@ -159,14 +103,8 @@ export default {
         const body = (await request.json()) as RenderResult;
         if (!body?.variants?.landscape) return json({ error: "variants.landscape is required" }, 400);
 
-        const outcome = await completeJob(env, completeMatch[1], body);
-        let posting: unknown = null;
-        if (outcome.reviewStatus === "approved") {
-          posting = await postVideoForVideo(env, outcome.videoId).catch((err: unknown) => ({
-            error: (err as Error).message,
-          }));
-        }
-        return json({ ...outcome, posting });
+        const out = await completeJob(env, completeMatch[1], body);
+        return json(out);
       }
 
       const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
@@ -206,8 +144,68 @@ export default {
         return json(rows.results ?? []);
       }
 
-      if (path.startsWith("/media/") && method === "GET") {
-        return serveMedia(env, decodeURIComponent(path.slice("/media/".length)), request);
+      if (path === "/api/accounts" && method === "GET") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const rows = await env.DB.prepare("SELECT * FROM social_accounts").all<{
+          platform: string;
+          external_id: string | null;
+          access_token: string;
+          extra: string | null;
+        }>();
+        const passphrase = env.TOKEN_ENCRYPTION_KEY ?? "";
+        const out: Record<string, unknown> = {};
+        for (const row of rows.results ?? []) {
+          out[row.platform] = {
+            access_token: await decryptToken(passphrase, row.access_token),
+            external_id: row.external_id,
+            extra: row.extra ? JSON.parse(row.extra) : {},
+          };
+        }
+        return json(out);
+      }
+
+      if (path === "/api/posts" && method === "POST") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const body = (await request.json()) as {
+          videoId?: string;
+          posts?: Array<{
+            platform: string;
+            status: string;
+            platform_post_id?: string | null;
+            post_url?: string | null;
+            error?: string | null;
+          }>;
+        };
+        if (!body.videoId || !Array.isArray(body.posts)) {
+          return json({ error: "videoId and posts[] are required" }, 400);
+        }
+        const now = new Date().toISOString();
+        for (const post of body.posts) {
+          await env.DB.prepare(
+            `INSERT INTO posts (id, video_id, platform, status, platform_post_id, post_url, error, attempts, posted_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+             ON CONFLICT(video_id, platform) DO UPDATE SET
+               status = excluded.status,
+               platform_post_id = excluded.platform_post_id,
+               post_url = excluded.post_url,
+               error = excluded.error,
+               attempts = posts.attempts + 1,
+               posted_at = excluded.posted_at`,
+          )
+            .bind(
+              crypto.randomUUID(),
+              body.videoId,
+              post.platform,
+              post.status,
+              post.platform_post_id ?? null,
+              post.post_url ?? null,
+              post.error ?? null,
+              post.status === "posted" ? now : null,
+              now,
+            )
+            .run();
+        }
+        return json({ ok: true, recorded: body.posts.length });
       }
 
       if (path === "/review" && method === "GET") {
@@ -228,10 +226,6 @@ export default {
           .bind(status, note, new Date().toISOString(), videoId)
           .run();
 
-        if (status === "approved") {
-          await postVideoForVideo(env, videoId).catch(() => null);
-        }
-
         const back = new URL("/review", url.origin);
         const token = tokenFrom(request, url);
         if (token) back.searchParams.set("token", token);
@@ -251,12 +245,6 @@ export default {
       const oauthCallback = path.match(/^\/oauth\/callback\/([a-z]+)$/);
       if (oauthCallback && method === "GET") {
         return finishOAuth(env, oauthCallback[1], url);
-      }
-
-      const manualPost = path.match(/^\/api\/post\/([^/]+)$/);
-      if (manualPost && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
-        return json(await postVideoForVideo(env, manualPost[1]));
       }
 
       return json({ error: "not found", path }, 404);
