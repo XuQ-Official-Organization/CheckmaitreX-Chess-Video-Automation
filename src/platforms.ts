@@ -10,6 +10,8 @@ export interface PlatformMeta {
   clientIdEnv: string;
   clientSecretEnv: string;
   extraAuthParams?: Record<string, string>;
+  /** Meta Facebook Login for Business configuration ID. */
+  configId?: string;
   pkce?: boolean;
   notes: string;
 }
@@ -28,7 +30,8 @@ export const PLATFORMS: PlatformMeta[] = [
     tokenUrl: "https://graph.facebook.com/v27.0/oauth/access_token",
     clientIdEnv: "META_APP_ID",
     clientSecretEnv: "META_APP_SECRET",
-    notes: "Uploads directly from the runner. Needs a Page, not a personal profile.",
+    configId: "1143637301779565",
+    notes: "Uses Facebook Login for Business with a system-user access-token configuration. Needs a Page, not a personal profile.",
   },
   {
     id: "tiktok",
