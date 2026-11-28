@@ -3,7 +3,7 @@ import { startJob, completeJob, failJob, manilaDay } from "./jobs";
 import { renderReviewPage } from "./review";
 import { renderConnectPage } from "./connect";
 import { beginOAuth, finishOAuth } from "./oauth";
-import { decryptToken } from "./crypto";
+import { getPublishAccounts } from "./token-refresh";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -148,22 +148,7 @@ export default {
 
       if (path === "/api/accounts" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
-        const rows = await env.DB.prepare("SELECT * FROM social_accounts").all<{
-          platform: string;
-          external_id: string | null;
-          access_token: string;
-          extra: string | null;
-        }>();
-        const passphrase = env.TOKEN_ENCRYPTION_KEY ?? "";
-        const out: Record<string, unknown> = {};
-        for (const row of rows.results ?? []) {
-          out[row.platform] = {
-            access_token: await decryptToken(passphrase, row.access_token),
-            external_id: row.external_id,
-            extra: row.extra ? JSON.parse(row.extra) : {},
-          };
-        }
-        return json(out);
+        return json(await getPublishAccounts(env));
       }
 
       if (path === "/api/posts" && method === "POST") {
