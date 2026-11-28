@@ -1,5 +1,5 @@
 import type { Env } from "./types";
-import { findPlatform, type PlatformMeta } from "./platforms";
+import { findPlatform, formatOAuthScopes, type PlatformMeta } from "./platforms";
 import { encryptToken } from "./crypto";
 
 function base64url(bytes: Uint8Array): string {
@@ -100,10 +100,7 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   params.set("redirect_uri", redirectUri(env, platform));
   params.set("response_type", "code");
   params.set("state", state);
-  params.set(
-    "scope",
-    platform.id === "tiktok" ? platform.scopes.join(",") : platform.scopes.join(" "),
-  );
+  params.set("scope", formatOAuthScopes(platform));
 
   for (const [key, value] of Object.entries(platform.extraAuthParams ?? {})) {
     params.set(key, value);
