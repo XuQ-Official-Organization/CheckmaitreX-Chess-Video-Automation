@@ -61,7 +61,7 @@ jobs:
               "width": 1920,
               "height": 1080,
               "fps": 30,
-              "verticalShortMaxSec": 175,
+              "verticalShortMaxSec": 5,
           }
 
           Path("payload.json").write_text(json.dumps(payload, indent=2))
@@ -86,13 +86,19 @@ jobs:
               print(f"{key}: {path.stat().st_size} bytes")
 
           short = result["files"].get("verticalShort")
-          if short:
-              path = Path(short)
-              if not path.is_file() or path.stat().st_size == 0:
-                  raise SystemExit(f"Missing or empty short render: {path}")
-              print(f"verticalShort: {path.stat().st_size} bytes")
-          else:
-              print("verticalShort: not generated (source duration did not exceed 175 seconds)")
+          if not short:
+              raise SystemExit("Expected the synthetic 5-second short trim to be generated.")
+          path = Path(short)
+          if not path.is_file() or path.stat().st_size == 0:
+              raise SystemExit(f"Missing or empty short render: {path}")
+          import subprocess
+          duration = float(subprocess.check_output([
+              "ffprobe", "-v", "error", "-show_entries", "format=duration",
+              "-of", "default=noprint_wrappers=1:nokey=1", str(path)
+          ], text=True).strip())
+          if duration > 5.2:
+              raise SystemExit(f"Short render exceeds test cap: {duration:.2f}s")
+          print(f"verticalShort: {path.stat().st_size} bytes, {duration:.2f}s")
           PY
 
       - name: Show result
