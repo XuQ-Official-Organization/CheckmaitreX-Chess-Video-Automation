@@ -8,8 +8,8 @@ on:
         required: true
         type: choice
         options:
-          - feat/batch-5-social-oauth
-        default: feat/batch-5-social-oauth
+          - quality/reliable-ai-audio
+        default: quality/reliable-ai-audio
 
 permissions:
   contents: read
