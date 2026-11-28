@@ -12,7 +12,7 @@ from pathlib import Path
 
 import requests
 
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v27.0"
 TIKTOK = "https://open.tiktokapis.com/v2"
 X_UPLOAD = "https://api.x.com/2/media/upload"
 X_TWEETS = "https://api.x.com/2/tweets"
@@ -278,6 +278,14 @@ def main():
         account = accounts.get(platform)
         if not account:
             posts.append({"platform": platform, "status": "not_connected"})
+            continue
+
+        if account.get("refresh_error"):
+            posts.append({
+                "platform": platform,
+                "status": "failed",
+                "error": str(account["refresh_error"])[:500],
+            })
             continue
 
         path = files.get(variant)
