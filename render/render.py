@@ -578,6 +578,8 @@ def mux(entries, audio, output, work, tag):
             "medium",
             "-crf",
             "19",
+            "-af",
+            "loudnorm=I=-16:TP=-1.5:LRA=11",
             "-c:a",
             "aac",
             "-b:a",
@@ -684,6 +686,9 @@ def main():
     )
 
     total = probe(landscape)
+    vertical_total = probe(vertical)
+    if abs(total - vertical_total) > 0.5:
+        raise RuntimeError(f"landscape and vertical durations differ: {total:.2f}s vs {vertical_total:.2f}s")
     if total < MIN_VIDEO_SECONDS or total > MAX_VIDEO_SECONDS:
         raise RuntimeError(f"rendered video duration {total:.2f}s is outside the required {MIN_VIDEO_SECONDS}-{MAX_VIDEO_SECONDS}s range")
 
