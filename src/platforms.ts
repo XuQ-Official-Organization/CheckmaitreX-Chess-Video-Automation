@@ -70,6 +70,12 @@ export const PLATFORMS: PlatformMeta[] = [
   },
 ];
 
+export function formatOAuthScopes(platform: PlatformMeta): string {
+  return platform.id === "facebook" || platform.id === "tiktok"
+    ? platform.scopes.join(",")
+    : platform.scopes.join(" ");
+}
+
 export function findPlatform(id: string): PlatformMeta | undefined {
   return PLATFORMS.find((platform) => platform.id === id);
 }
