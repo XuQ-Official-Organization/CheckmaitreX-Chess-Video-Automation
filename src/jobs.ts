@@ -1,4 +1,10 @@
 import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
 import { synthesize } from "./content/voiceover";
@@ -62,15 +68,9 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
 
   const jobId = crypto.randomUUID();
   const segments: RenderSegment[] = [];
-
-  for (let i = 0; i < content.segments.length; i += 1) {
-    const segment = content.segments[i];
-    const audio = await synthesize(env, segment.text);
-    const audioKey = `audio/${jobId}/${String(i).padStart(2, "0")}.mp3`;
-    await env.VIDEOS.put(audioKey, audio, {
-      httpMetadata: { contentType: "audio/mpeg" },
-    });
-    segments.push({ ...segment, audioKey });
+  for (const seg of content.segments) {
+    const audio = await synthesize(env, seg.text);
+    segments.push({ ...seg, audioBase64: toBase64(audio) });
   }
 
   const payload: StoredPayload = {
