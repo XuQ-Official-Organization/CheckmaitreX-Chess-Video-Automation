@@ -211,6 +211,7 @@ export default {
       }
 
       if (path === "/review" && method === "GET") {
+        if (!authorized(request, env, url)) return unauthorized();
         return renderReviewPage(env, url, tokenFrom(request, url));
       }
 
@@ -232,6 +233,7 @@ export default {
       }
 
       if (path === "/connect" && method === "GET") {
+        if (!authorized(request, env, url)) return unauthorized();
         return renderConnectPage(env, url, tokenFrom(request, url));
       }
 
