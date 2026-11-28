@@ -100,7 +100,15 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   params.set("redirect_uri", redirectUri(env, platform));
   params.set("response_type", "code");
   params.set("state", state);
-  params.set("scope", formatOAuthScopes(platform));
+  if (platform.id === "facebook") {
+    if (!platform.configId) {
+      return page("Facebook Login is not configured", "<p>Set the Facebook Login for Business configuration ID in the platform settings.</p>");
+    }
+    params.set("config_id", platform.configId);
+    params.set("override_default_response_type", "true");
+  } else {
+    params.set("scope", formatOAuthScopes(platform));
+  }
 
   for (const [key, value] of Object.entries(platform.extraAuthParams ?? {})) {
     params.set(key, value);
@@ -258,7 +266,7 @@ async function exchangeCode(
   verifier: string | null,
 ): Promise<TokenResponse> {
   const form = new URLSearchParams();
-  form.set("grant_type", "authorization_code");
+  if (platform.id !== "facebook") form.set("grant_type", "authorization_code");
   form.set("code", code);
   form.set("redirect_uri", redirect);
 
@@ -279,7 +287,15 @@ async function exchangeCode(
     form.set("client_secret", clientSecret);
   }
 
-  const response = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
+  let response: Response;
+  if (platform.id === "facebook") {
+    // Meta's authorization-code exchange for Facebook Login for Business uses GET.
+    const endpoint = new URL(platform.tokenUrl);
+    for (const [key, value] of form.entries()) endpoint.searchParams.set(key, value);
+    response = await fetch(endpoint.toString(), { method: "GET", headers: { accept: "application/json" } });
+  } else {
+    response = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
+  }
   const text = await response.text();
 
   let data: Record<string, unknown>;
