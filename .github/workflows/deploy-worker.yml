@@ -2,6 +2,14 @@ name: Deploy Worker
 
 on:
   workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "Application source branch to deploy"
+        required: true
+        type: choice
+        options:
+          - feat/batch-5-social-oauth
+        default: feat/batch-5-social-oauth
 
 permissions:
   contents: read
@@ -16,8 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out selected branch
+      - name: Check out selected application source branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_branch }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
