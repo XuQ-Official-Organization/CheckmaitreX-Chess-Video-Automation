@@ -1,9 +1,11 @@
 name: Production Facebook quality test
 
 on:
-  push:
+  pull_request:
     branches:
-      - quality/enhance-1-3min-video
+      - feat/batch-5-social-oauth
+    types:
+      - synchronize
 
 permissions:
   contents: read
