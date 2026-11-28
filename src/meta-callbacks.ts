@@ -49,7 +49,7 @@ async function parseSignedRequest(
   try {
     const signature = base64UrlToBytes(parts[0]);
     const payloadBytes = base64UrlToBytes(parts[1]);
-    const payloadText = new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes);
+    const payloadText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(payloadBytes);
     const payload = JSON.parse(payloadText) as MetaSignedRequest;
 
     if (payload.algorithm !== "HMAC-SHA256" || typeof payload.user_id !== "string") {
