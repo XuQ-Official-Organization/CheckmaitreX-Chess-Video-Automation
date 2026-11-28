@@ -171,24 +171,21 @@ function slugify(value: string): string {
 }
 
 function normalizeSegments(input: unknown, plyCount: number): NarrationSegment[] | null {
-  if (!Array.isArray(input)) return null;
-
-  const out: NarrationSegment[] = [];
-  for (const item of input.slice(0, MAX_SEGMENTS)) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Record<string, unknown>;
-    const text = typeof record.text === "string" ? record.text.trim() : "";
-    if (!text) continue;
-
-    const rawIndex = Number(record.moveIndex);
-    const moveIndex = Number.isFinite(rawIndex)
-      ? Math.max(0, Math.min(plyCount - 1, Math.trunc(rawIndex)))
-      : 0;
-
-    out.push({ moveIndex, text });
+  if (!Array.isArray(input) || input.length < MIN_SEGMENTS || input.length > MAX_SEGMENTS) {
+    return null;
   }
 
-  if (out.length < MIN_SEGMENTS) return null;
+  const out: NarrationSegment[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== "object") return null;
+    const record = item as Record<string, unknown>;
+    const text = typeof record.text === "string" ? record.text.trim() : "";
+    const moveIndex = Number(record.moveIndex);
+    if (!text || !Number.isInteger(moveIndex) || moveIndex < 0 || moveIndex >= plyCount) {
+      return null;
+    }
+    out.push({ moveIndex, text });
+  }
   return out;
 }
 
