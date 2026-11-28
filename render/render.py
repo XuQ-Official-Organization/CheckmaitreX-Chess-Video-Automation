@@ -411,7 +411,7 @@ def build_positions(payload):
     board = chess.Board(payload["startFen"]) if payload.get("startFen") else chess.Board()
     moves = payload["moves"]
 
-    positions, last_moves, before_positions = [], [], []
+    positions, last_moves = [], []
     applied = 0
 
     for segment in payload["segments"]:
@@ -419,9 +419,7 @@ def build_positions(payload):
         target = max(applied, min(target, len(moves) - 1))
 
         last = None
-        before = board.copy()
         while applied <= target:
-            before = board.copy()
             try:
                 last = board.push_san(moves[applied])
             except ValueError as exc:
@@ -432,12 +430,11 @@ def build_positions(payload):
 
         positions.append(board.copy())
         last_moves.append(last)
-        before_positions.append(before)
 
-    return positions, last_moves, before_positions
+    return positions, last_moves
 
 
-def build_frames(orientation, payload, positions, last_moves, before_positions, durations, work):
+def build_frames(orientation, payload, positions, last_moves, durations, work):
     folder = work / "frames" / orientation
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -665,21 +662,21 @@ def main():
         )
         durations.append(probe(wav))
 
-    positions, last_moves, before_positions = build_positions(payload)
+    positions, last_moves = build_positions(payload)
     audio = build_audio(payload, work)
 
     landscape = work / "landscape.mp4"
     vertical = work / "vertical.mp4"
 
     mux(
-        build_frames("landscape", payload, positions, last_moves, before_positions, durations, work),
+        build_frames("landscape", payload, positions, last_moves, durations, work),
         audio,
         landscape,
         work,
         "l",
     )
     mux(
-        build_frames("vertical", payload, positions, last_moves, before_positions, durations, work),
+        build_frames("vertical", payload, positions, last_moves, durations, work),
         audio,
         vertical,
         work,
