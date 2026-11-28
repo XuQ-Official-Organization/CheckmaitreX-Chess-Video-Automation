@@ -9,6 +9,7 @@ on:
         type: choice
         options:
           - feat/batch-5-social-oauth
+          - feat/meta-privacy-callbacks
         default: feat/batch-5-social-oauth
 
 permissions:
