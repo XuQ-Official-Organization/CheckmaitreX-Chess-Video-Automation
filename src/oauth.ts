@@ -71,11 +71,11 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
 
   const clientId = envValue(env, platform.clientIdEnv);
   const clientSecret = envValue(env, platform.clientSecretEnv);
-  const missing = [
-    !clientId ? platform.clientIdEnv : null,
-    !clientSecret ? platform.clientSecretEnv : null,
-  ].filter((value): value is string => value !== null);
-  if (missing.length) {
+  if (!clientId || !clientSecret) {
+    const missing = [
+      !clientId ? platform.clientIdEnv : null,
+      !clientSecret ? platform.clientSecretEnv : null,
+    ].filter((value): value is string => value !== null);
     return page(
       `${platform.label} is not configured`,
       `<p>Before connecting, add these Worker secrets: ${missing.map((name) => `<code>${escapeHtml(name)}</code>`).join(", ")}.</p>`,
