@@ -253,7 +253,13 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
         frequency_penalty: 0.15,
       } as never);
     } catch (err) {
-      feedback = "the model inference failed (" + (err as Error).message + ")";
+      const message = err instanceof Error ? err.message : String(err);
+      feedback = "the model inference failed (" + message.slice(0, 500) + ")";
+      // Brief backoff prevents immediate retries from amplifying transient
+      // Workers AI throttling or upstream availability failures.
+      if (attempt < MAX_ATTEMPTS - 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 750 * 2 ** attempt));
+      }
       continue;
     }
 
