@@ -206,7 +206,7 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const refreshToken = token.refresh_token
     ? await encryptToken(passphrase, token.refresh_token)
     : null;
-  const expiresAt = token.expires_in
+  const expiresAt = platform.id !== "facebook" && token.expires_in
     ? new Date(Date.now() + token.expires_in * 1000).toISOString()
     : null;
 
@@ -239,7 +239,7 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   return page(
     `${platform.label} connected`,
     `<p>Account: <strong>${escapeHtml(identity.name ?? "unknown")}</strong></p>
-     <p><a href="/connect">Back to the connect page</a></p>`,
+     <p>Return to the Connect platforms page in your browser history to connect another account.</p>`,
   );
 }
 
@@ -314,7 +314,7 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
 
   if (platform.id === "facebook") {
     const response = await fetch(
-      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
+      `https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
     );
     const data = (await response.json()) as {
       data?: Array<{ id: string; name: string; access_token: string }>;
