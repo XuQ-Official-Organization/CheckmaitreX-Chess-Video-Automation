@@ -5,8 +5,10 @@ import type { Angle } from "./angles";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_ATTEMPTS = 4;
-const MAX_SEGMENTS = 14;
-const MIN_SEGMENTS = 3;
+const MAX_SEGMENTS = 28;
+const MIN_SEGMENTS = 14;
+const MIN_WORDS_PER_SECOND = 2.25;
+const MAX_WORDS_PER_SECOND = 2.75;
 const SIMILARITY_LIMIT = 0.6;
 
 export interface GeneratedContent {
