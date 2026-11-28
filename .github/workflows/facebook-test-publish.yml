@@ -11,7 +11,7 @@ on:
           - "0"
           - "1"
           - "2"
-        default: "0"
+        default: "1"
 
 permissions:
   contents: read
@@ -45,27 +45,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
 
-      - name: Preflight required GitHub secrets
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN repository secret"; exit 1; }
-          test -n "$WORKER_URL" || { echo "Missing WORKER_URL repository secret"; exit 1; }
-          test -n "$API_TOKEN" || { echo "Missing API_TOKEN repository secret"; exit 1; }
-
       - name: Install application dependencies
         run: |
           npm install --no-package-lock --legacy-peer-deps
           pip install -r render/requirements.txt
-
-      - name: Deploy the corrected Worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "96ca1d65d1a3c5be5038b636d0ef4986"
-        run: npx wrangler deploy
 
       - name: Request exactly one test job
         id: job
