@@ -63,7 +63,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     angle,
     seed,
     recentTitles,
-    targetSeconds: Number(env.TARGET_DURATION_SEC) || 240,
+    targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
   });
 
   const jobId = crypto.randomUUID();
