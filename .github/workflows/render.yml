@@ -59,10 +59,14 @@ jobs:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
-          curl -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
             -H "x-api-token: $API_TOKEN" -o job.json
           cat job.json
-          STATUS=$(jq -r '.status' job.json)
+          STATUS=$(jq -r '.status // empty' job.json)
+          if [ -z "$STATUS" ]; then
+            echo "Worker did not return a valid job status" >&2
+            exit 1
+          fi
           if [ "$STATUS" != "ready" ]; then
             echo "Nothing to render: $STATUS"
             echo "skip=$STATUS" >> "$GITHUB_OUTPUT"
