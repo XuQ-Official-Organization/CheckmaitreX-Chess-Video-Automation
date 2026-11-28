@@ -172,11 +172,13 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
   }
 
-  const identity = await lookupIdentity(platform, token.access_token).catch(() => ({
-    name: null,
-    id: null,
-    extra: {} as Record<string, unknown>,
-  }));
+  const identity: Identity = await lookupIdentity(platform, token.access_token).catch(
+    (): Identity => ({
+      name: null,
+      id: null,
+      extra: {},
+    }),
+  );
 
   const passphrase = env.TOKEN_ENCRYPTION_KEY;
   if (!passphrase) {
