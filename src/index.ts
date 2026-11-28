@@ -4,6 +4,7 @@ import { renderReviewPage } from "./review";
 import { renderConnectPage } from "./connect";
 import { beginOAuth, finishOAuth } from "./oauth";
 import { getPublishAccounts } from "./token-refresh";
+import { findPlatform } from "./platforms";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -52,7 +53,7 @@ function unauthorized(): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
+    const path = url.pathname.length > 1 ? url.pathname.replace(/\\/+$/, "") : "/";
     const method = request.method.toUpperCase();
 
     try {
@@ -91,7 +92,7 @@ export default {
         return json(await startJob(env, slot));
       }
 
-      const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
+      const jobMatch = path.match(/^\\/api\\/jobs\\/([^/]+)$/);
       if (jobMatch && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         const row = await env.DB.prepare(
@@ -103,7 +104,7 @@ export default {
         return json(row);
       }
 
-      const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
+      const completeMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/complete$/);
       if (completeMatch && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const body = (await request.json()) as RenderResult;
@@ -114,7 +115,7 @@ export default {
         return json(out);
       }
 
-      const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
+      const failMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/fail$/);
       if (failMatch && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const body = (await request.json().catch(() => ({}))) as { error?: string };
@@ -195,12 +196,30 @@ export default {
         return json({ ok: true, recorded: body.posts.length });
       }
 
+      if (path === "/oauth/debug" && method === "GET") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const platformId = url.searchParams.get("platform") ?? "facebook";
+        const platform = findPlatform(platformId);
+        if (!platform) return json({ error: "unknown platform" }, 404);
+        const raw = (env as unknown as Record<string, unknown>)[platform.clientIdEnv];
+        return json({
+          platform: platform.id,
+          clientIdEnv: platform.clientIdEnv,
+          clientIdPresent: typeof raw === "string" && raw.trim().length > 0,
+          clientIdLength: typeof raw === "string" ? raw.trim().length : 0,
+          publicBaseUrl: env.PUBLIC_BASE_URL,
+          redirectUri: `${env.PUBLIC_BASE_URL.replace(/\\/+$/, "")}/oauth/callback/${platform.id}`,
+          authorizeUrl: platform.authorizeUrl,
+          scopes: platform.scopes,
+        });
+      }
+
       if (path === "/review" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         return renderReviewPage(env, url, tokenFrom(request, url));
       }
 
-      const reviewAction = path.match(/^\/review\/([^/]+)\/(approve|reject)$/);
+      const reviewAction = path.match(/^\\/review\\/([^/]+)\\/(approve|reject)$/);
       if (reviewAction && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const id = reviewAction[1];
@@ -222,13 +241,13 @@ export default {
         return renderConnectPage(env, url, tokenFrom(request, url));
       }
 
-      const oauthStart = path.match(/^\/oauth\/start\/([a-z]+)$/);
+      const oauthStart = path.match(/^\\/oauth\\/start\\/([a-z]+)$/);
       if (oauthStart && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         return beginOAuth(env, oauthStart[1], url);
       }
 
-      const oauthCallback = path.match(/^\/oauth\/callback\/([a-z]+)$/);
+      const oauthCallback = path.match(/^\\/oauth\\/callback\\/([a-z]+)$/);
       if (oauthCallback && method === "GET") {
         return finishOAuth(env, oauthCallback[1], url);
       }
