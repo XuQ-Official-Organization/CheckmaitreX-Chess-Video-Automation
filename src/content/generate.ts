@@ -4,7 +4,7 @@ import { validateLine } from "./validate";
 import type { Angle } from "./angles";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const MAX_ATTEMPTS = 6;
+const MAX_ATTEMPTS = 4;
 const MAX_SEGMENTS = 24;
 const MIN_SEGMENTS = 10;
 const MIN_WORDS_PER_SECOND = 2.2;
