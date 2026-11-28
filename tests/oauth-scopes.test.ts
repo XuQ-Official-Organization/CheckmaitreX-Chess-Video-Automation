@@ -1,4 +1,4 @@
-import { PLATFORMS, formatOAuthScopes } from "../src/platforms";
+import { PLATFORMS, formatOAuthScopes } from "../src/platforms.js";
 
 function assertEqual(actual: string, expected: string, label: string): void {
   if (actual !== expected) {
