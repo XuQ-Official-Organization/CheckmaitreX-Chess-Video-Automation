@@ -8,19 +8,22 @@ import { decryptToken } from "./crypto";
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
   });
 }
 
 function tokenFrom(request: Request, url: URL): string | null {
   const header = request.headers.get("x-api-token");
-  if (header && header.trim() !== "") return header.trim();
+  if (header) return header.trim();
 
   const auth = request.headers.get("authorization");
   if (auth && auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
 
   const query = url.searchParams.get("token");
-  return query && query.trim() !== "" ? query.trim() : null;
+  return query ? query.trim() : null;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -38,12 +41,15 @@ function authorized(request: Request, env: Env, url: URL): boolean {
 
 function unauthorized(): Response {
   return json(
-    { error: "unauthorized", hint: "pass ?token=<REVIEW_TOKEN> or the x-api-token header" },
+    {
+      error: "unauthorized",
+      hint: "pass ?token=<REVIEW_TOKEN> or the x-api-token header",
+    },
     401,
   );
 }
 
-serveMedia functionexport default {
+export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
@@ -57,19 +63,19 @@ serveMedia functionexport default {
           day: manilaDay(),
           endpoints: [
             "/health",
-            "POST /api/jobs?slot=0|1|2",
-            "GET /api/jobs/:id",
-            "POST /api/jobs/:id/complete",
-            "POST /api/jobs/:id/fail",
-            "GET /jobs",
-            "GET /videos",
-            "GET /posts",
-            "GET /media/<key>",
-            "GET /review",
-            "GET /connect",
-            "GET /oauth/start/:platform",
-            "GET /oauth/callback/:platform",
-            "POST /api/post/:videoId",
+            "/api/jobs?slot=0|1|2",
+            "/api/jobs/:id",
+            "/api/jobs/:id/complete",
+            "/api/jobs/:id/fail",
+            "/api/accounts",
+            "/api/posts",
+            "/jobs",
+            "/videos",
+            "/posts",
+            "/review",
+            "/connect",
+            "/oauth/start/:platform",
+            "/oauth/callback/:platform",
           ],
         });
       }
@@ -101,8 +107,9 @@ serveMedia functionexport default {
       if (completeMatch && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const body = (await request.json()) as RenderResult;
-        if (!body?.variants?.landscape) return json({ error: "variants.landscape is required" }, 400);
-
+        if (!body?.variants?.landscape) {
+          return json({ error: "variants.landscape is required" }, 400);
+        }
         const out = await completeJob(env, completeMatch[1], body);
         return json(out);
       }
@@ -126,14 +133,9 @@ serveMedia functionexport default {
       if (path === "/videos" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         const rows = await env.DB.prepare(
-          "SELECT id, day, slot, angle, title, r2_key, variants, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
-        ).all<Record<string, unknown>>();
-        return json(
-          (rows.results ?? []).map((row) => ({
-            ...row,
-            url: `${env.PUBLIC_BASE_URL}/media/${String(row.r2_key)}`,
-          })),
-        );
+          "SELECT id, day, slot, angle, title, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
+        ).all();
+        return json(rows.results ?? []);
       }
 
       if (path === "/posts" && method === "GET") {
@@ -215,20 +217,17 @@ serveMedia functionexport default {
       const reviewAction = path.match(/^\/review\/([^/]+)\/(approve|reject)$/);
       if (reviewAction && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
-
-        const videoId = reviewAction[1];
+        const id = reviewAction[1];
         const status = reviewAction[2] === "approve" ? "approved" : "rejected";
         const note = url.searchParams.get("note");
-
         await env.DB.prepare(
           "UPDATE videos SET review_status = ?, review_note = ?, reviewed_at = ? WHERE id = ?",
         )
-          .bind(status, note, new Date().toISOString(), videoId)
+          .bind(status, note, new Date().toISOString(), id)
           .run();
-
         const back = new URL("/review", url.origin);
-        const token = tokenFrom(request, url);
-        if (token) back.searchParams.set("token", token);
+        const t = tokenFrom(request, url);
+        if (t) back.searchParams.set("token", t);
         return Response.redirect(back.toString(), 303);
       }
 
