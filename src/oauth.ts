@@ -143,8 +143,14 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   if (!stored || stored.platform !== platform.id) {
     return page(
       "Invalid state",
-      "<p>This authorization link is stale. Start again from the connect page.</p>",
+      "<p>This authorization link is invalid. Start again from the connect page.</p>",
     );
+  }
+
+  const stateAgeMs = Date.now() - Date.parse(stored.created_at);
+  if (!Number.isFinite(stateAgeMs) || stateAgeMs < 0 || stateAgeMs > 10 * 60 * 1000) {
+    await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
+    return page("Authorization expired", "<p>The connection request expired. Start again from the connect page.</p>");
   }
 
   await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
@@ -172,13 +178,22 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
   }
 
-  const identity: Identity = await lookupIdentity(platform, token.access_token).catch(
-    (): Identity => ({
-      name: null,
-      id: null,
-      extra: {},
-    }),
-  );
+  let identity: Identity;
+  try {
+    identity = await lookupIdentity(platform, token.access_token);
+  } catch (err) {
+    return page(
+      "Account verification failed",
+      `<p>${escapeHtml((err as Error).message)}</p><p>No account was saved. Return to the connect page and try again.</p>`,
+    );
+  }
+
+  if (!identity.id || !identity.name) {
+    return page(
+      "Account verification failed",
+      "<p>The platform did not return a usable account identity. No account was saved.</p>",
+    );
+  }
 
   const passphrase = env.TOKEN_ENCRYPTION_KEY;
   if (!passphrase) {
