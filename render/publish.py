@@ -280,6 +280,18 @@ def main():
             posts.append({"platform": platform, "status": "not_connected"})
             continue
 
+        # TikTok Direct Post requires current creator settings, a user-selected
+        # privacy level, and explicit consent for each post. This scheduled runner
+        # has no compliant per-post confirmation UI, so fail closed until that
+        # flow is implemented instead of silently choosing PUBLIC_TO_EVERYONE.
+        if platform == "tiktok":
+            posts.append({
+                "platform": platform,
+                "status": "skipped",
+                "error": "TikTok Direct Post is paused until creator settings and explicit per-post consent are implemented.",
+            })
+            continue
+
         if account.get("refresh_error"):
             posts.append({
                 "platform": platform,
