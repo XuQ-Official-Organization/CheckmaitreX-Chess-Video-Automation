@@ -2,20 +2,6 @@ import type { Env } from "./types";
 import { findPlatform, type PlatformMeta } from "./platforms";
 import { encryptToken } from "./crypto";
 
-interface TokenResponse {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-}
-
-interface Identity {
-  name: string | null;
-  id: string | null;
-  extra: Record<string, unknown>;
-  /** Facebook and Instagram must store the Page token, not the user token. */
-  accessTokenOverride?: string;
-}
-
 function base64url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
@@ -41,23 +27,41 @@ function redirectUri(env: Env, platform: PlatformMeta): string {
 }
 
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => {
-    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string;
-  });
+  return value.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string),
+  );
 }
 
 function page(title: string, body: string): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>body{margin:0;background:#0b0d10;color:#e6e8eb;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px}
 h1{font-size:19px}a{color:#f6821f}code{background:#161b22;padding:2px 6px;border-radius:4px;font-size:13px}
 .box{border:1px solid #1e2329;border-radius:12px;padding:16px;background:#11151a;margin-top:16px}</style>
-</head><body><h1>${escapeHtml(title)}</h1><div class="box">${body}</div></body></html>`;
-
-  return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-  });
+</head><body><h1>${escapeHtml(title)}</h1><div class="box">${body}</div></body></html>`,
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
 }
+
+interface TokenResponse {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+}
+
+interface Identity {
+  name: string | null;
+  id: string | null;
+  extra: Record<string, unknown>;
+  /** Facebook hands back a Page token, which is what actually posts. */
+  accessTokenOverride?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Step 1 — send the user to the platform
+// ---------------------------------------------------------------------------
 
 export async function beginOAuth(env: Env, platformId: string, _url: URL): Promise<Response> {
   const platform = findPlatform(platformId);
@@ -108,6 +112,10 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   return Response.redirect(authorize.toString(), 302);
 }
 
+// ---------------------------------------------------------------------------
+// Step 2 — the platform sends the user back here
+// ---------------------------------------------------------------------------
+
 export async function finishOAuth(env: Env, platformId: string, url: URL): Promise<Response> {
   const platform = findPlatform(platformId);
   if (!platform) {
@@ -117,7 +125,7 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const error = url.searchParams.get("error");
   if (error) {
     const description = url.searchParams.get("error_description") ?? "";
-    return page("Authorization cancelled", `<p>${escapeHtml(`${error}: ${description}`)}</p>`);
+    return page("Authorization cancelled", `<p>${escapeHtml(error)}: ${escapeHtml(description)}</p>`);
   }
 
   const code = url.searchParams.get("code");
@@ -164,20 +172,20 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
   }
 
-  let identity: Identity;
-  try {
-    identity = await lookupIdentity(platform, token.access_token);
-  } catch (err) {
-    return page("Account lookup failed", `<p>${escapeHtml((err as Error).message)}</p>`);
-  }
+  const identity = await lookupIdentity(platform, token.access_token).catch(() => ({
+    name: null,
+    id: null,
+    extra: {} as Record<string, unknown>,
+  }));
 
   const passphrase = env.TOKEN_ENCRYPTION_KEY;
   if (!passphrase) {
     return page("Not configured", "<p>Set the secret <code>TOKEN_ENCRYPTION_KEY</code> first.</p>");
   }
 
-  const storedToken = identity.accessTokenOverride ?? token.access_token;
-  const accessToken = await encryptToken(passphrase, storedToken);
+  const usableToken = identity.accessTokenOverride ?? token.access_token;
+
+  const accessToken = await encryptToken(passphrase, usableToken);
   const refreshToken = token.refresh_token
     ? await encryptToken(passphrase, token.refresh_token)
     : null;
@@ -186,8 +194,7 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     : null;
 
   await env.DB.prepare(
-    `INSERT INTO social_accounts
-       (platform, account_name, external_id, access_token, refresh_token, expires_at, scopes, extra, connected_at)
+    `INSERT INTO social_accounts (platform, account_name, external_id, access_token, refresh_token, expires_at, scopes, extra, connected_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(platform) DO UPDATE SET
        account_name = excluded.account_name,
@@ -219,6 +226,10 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   );
 }
 
+// ---------------------------------------------------------------------------
+// Code -> token
+// ---------------------------------------------------------------------------
+
 async function exchangeCode(
   platform: PlatformMeta,
   clientId: string,
@@ -249,8 +260,8 @@ async function exchangeCode(
     form.set("client_secret", clientSecret);
   }
 
-  const res = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
-  const text = await res.text();
+  const response = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
+  const text = await response.text();
 
   let data: Record<string, unknown>;
   try {
@@ -259,75 +270,59 @@ async function exchangeCode(
     throw new Error(`token endpoint returned non-JSON: ${text.slice(0, 200)}`);
   }
 
-  if (!res.ok || typeof data.access_token !== "string") {
+  const accessToken = data.access_token;
+
+  if (!response.ok || typeof accessToken !== "string") {
     const message =
-      data.error_description ?? data.error ?? data.message ?? `HTTP ${res.status}`;
+      (data.error_description as string | undefined) ??
+      (data.error as string | undefined) ??
+      (data.message as string | undefined) ??
+      text;
     throw new Error(`${platform.label} rejected the code: ${String(message).slice(0, 300)}`);
   }
 
   return {
-    access_token: data.access_token as string,
+    access_token: accessToken,
     refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
     expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
   };
 }
 
-async function lookupIdentity(platform: PlatformMeta, accessToken: string): Promise<Identity> {
-  const bearer = { authorization: `Bearer ${accessToken}` };
+// ---------------------------------------------------------------------------
+// Who did we just connect?
+// ---------------------------------------------------------------------------
 
-  if (platform.id === "facebook" || platform.id === "instagram") {
-    const res = await fetch(
-      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account&access_token=${encodeURIComponent(accessToken)}`,
+async function lookupIdentity(platform: PlatformMeta, accessToken: string): Promise<Identity> {
+  const auth = { authorization: `Bearer ${accessToken}` };
+
+  if (platform.id === "facebook") {
+    const response = await fetch(
+      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
     );
-    const data = (await res.json()) as {
-      data?: Array<{
-        id: string;
-        name: string;
-        access_token: string;
-        instagram_business_account?: { id: string };
-      }>;
-      error?: { message?: string };
+    const data = (await response.json()) as {
+      data?: Array<{ id: string; name: string; access_token: string }>;
     };
 
     const page = data.data?.[0];
-    if (!page) throw new Error(data.error?.message ?? "no Facebook Page found for this account");
-
-    if (platform.id === "facebook") {
-      return {
-        name: page.name,
-        id: page.id,
-        extra: { pageId: page.id },
-        accessTokenOverride: page.access_token,
-      };
-    }
-
-    const igId = page.instagram_business_account?.id;
-    if (!igId) throw new Error("this Page has no linked Instagram business account");
+    if (!page) throw new Error("no Facebook Page found for this account");
 
     return {
       name: page.name,
-      id: igId,
+      id: page.id,
       extra: { pageId: page.id },
       accessTokenOverride: page.access_token,
     };
   }
 
-  if (platform.id === "threads") {
-    const res = await fetch(
-      `https://graph.threads.net/v1.0/me?fields=id,username&access_token=${encodeURIComponent(accessToken)}`,
-    );
-    const data = (await res.json()) as { id?: string; username?: string };
-    return { name: data.username ?? null, id: data.id ?? null, extra: {} };
-  }
-
   if (platform.id === "tiktok") {
-    const res = await fetch(
+    const response = await fetch(
       "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
-      { headers: bearer },
+      { headers: auth },
     );
-    const data = (await res.json()) as {
+    const data = (await response.json()) as {
       data?: { user?: { open_id?: string; display_name?: string; username?: string } };
     };
+
     const user = data.data?.user;
     return {
       name: user?.display_name ?? user?.username ?? null,
@@ -337,8 +332,9 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   }
 
   if (platform.id === "x") {
-    const res = await fetch("https://api.x.com/2/users/me", { headers: bearer });
-    const data = (await res.json()) as { data?: { id?: string; username?: string } };
+    const response = await fetch("https://api.x.com/2/users/me", { headers: auth });
+    const data = (await response.json()) as { data?: { id?: string; username?: string } };
+
     return {
       name: data.data?.username ? `@${data.data.username}` : null,
       id: data.data?.id ?? null,
@@ -346,12 +342,18 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
     };
   }
 
-  const res = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", {
-    headers: bearer,
-  });
-  const data = (await res.json()) as {
+  const response = await fetch(
+    "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+    { headers: auth },
+  );
+  const data = (await response.json()) as {
     items?: Array<{ id: string; snippet?: { title?: string } }>;
   };
+
   const channel = data.items?.[0];
-  return { name: channel?.snippet?.title ?? null, id: channel?.id ?? null, extra: {} };
+  return {
+    name: channel?.snippet?.title ?? null,
+    id: channel?.id ?? null,
+    extra: {},
+  };
 }
