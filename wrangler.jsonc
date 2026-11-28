@@ -13,13 +13,6 @@
   // Everything here runs on the Workers FREE plan.
   // Rendering happens in GitHub Actions (see .github/workflows/render.yml).
 
-  "r2_buckets": [
-    {
-      "binding": "VIDEOS",
-      "bucket_name": "chess-videos"
-    }
-  ],
-
   "d1_databases": [
     {
       "binding": "DB",
