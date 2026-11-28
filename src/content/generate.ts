@@ -241,28 +241,55 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
     if (feedback) console.warn(`generate: attempt ${attempt} rejected — ${feedback}`);
     const temperature = Math.min(0.4 + attempt * 0.15, 1.0);
 
-    let raw: RawPlan | null = null;
+    let modelOutput: unknown;
     try {
-      const response = (await env.AI.run(MODEL as never, {
+      modelOutput = await env.AI.run(MODEL as never, {
         messages: [
-          { role: "system", content: "You output only valid JSON. No markdown, no commentary." },
+          { role: "system", content: "Return only the requested chess-video JSON object." },
           { role: "user", content: buildPrompt(opts, feedback) },
         ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            type: "object",
+            properties: {
+              title: { type: "string", maxLength: 90 },
+              subtitle: { type: "string", maxLength: 120 },
+              topicKey: { type: "string" },
+              startFen: { type: ["string", "null"] },
+              moves: { type: "array", minItems: 4, maxItems: 40, items: { type: "string" } },
+              segments: {
+                type: "array",
+                minItems: MIN_SEGMENTS,
+                maxItems: MAX_SEGMENTS,
+                items: {
+                  type: "object",
+                  properties: {
+                    moveIndex: { type: "integer", minimum: 0 },
+                    text: { type: "string", minLength: 40 },
+                  },
+                  required: ["moveIndex", "text"],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ["title", "subtitle", "topicKey", "startFen", "moves", "segments"],
+            additionalProperties: false,
+          },
+        },
         temperature,
-        max_tokens: 2048,
-      } as never)) as unknown as { response?: string };
-
-      raw = extractJson(response?.response ?? "");
+        max_tokens: 4096,
+      } as never);
     } catch (err) {
-      feedback = `the model call failed (${(err as Error).message})`;
+      feedback = "the model inference failed (" + (err as Error).message + ")";
       continue;
     }
 
+    const raw = extractModelPlan(modelOutput);
     if (!raw) {
-      feedback = "your reply was not parseable JSON";
+      feedback = "the model response was not a usable JSON object (" + describeResponseShape(modelOutput) + ")";
       continue;
     }
-
     const title = typeof raw.title === "string" ? raw.title.trim() : "";
     if (!title || title.length > 90) {
       feedback = "title was missing or longer than 90 characters";
