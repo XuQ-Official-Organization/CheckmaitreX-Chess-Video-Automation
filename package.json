@@ -7,6 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "db:init": "wrangler d1 execute chess-video-db --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute chess-video-db --local --file=./schema.sql"
   },
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261127.1",
     "typescript": "^5.7.2",
+    "vitest": "^3.2.4",
     "wrangler": "^4.40.0"
   }
 }
