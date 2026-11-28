@@ -31,7 +31,7 @@ export const ANGLES: Angle[] = [
     id: "position",
     label: "Position study",
     shape:
-      "Set startFen to a legal, unfinished FEN and give the solution as 1 to 8 plies. Do not start from the initial position.",
+      "Set startFen to a legal, unfinished FEN and give the solution as 4 to 8 plies. Do not start from the initial position.",
     direction:
       "Put the viewer inside the position first and ask what they would play. Then reveal and explain the answer.",
   },
