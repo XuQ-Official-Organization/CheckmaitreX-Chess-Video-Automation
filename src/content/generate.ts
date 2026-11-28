@@ -196,7 +196,21 @@ function normalizeSegments(input: unknown, plyCount: number): NarrationSegment[]
 function fallbackContent(opts: GenerateOptions): GeneratedContent {
   const chess = new Chess();
   const moves: string[] = [];
-  const target = 10 + Math.floor(Math.random() * 9); // 10..18 plies
+  let startFen: string | null = null;
+
+  // Position-study fallback starts from a legal middlegame position.
+  if (opts.angle.id === "position") {
+    for (let i = 0; i < 8 && !chess.isGameOver(); i += 1) {
+      const legal = chess.moves();
+      if (legal.length === 0) break;
+      chess.move(legal[Math.floor(Math.random() * legal.length)]);
+    }
+    startFen = chess.fen();
+  }
+
+  const target = opts.angle.id === "position"
+    ? 4 + Math.floor(Math.random() * 5)
+    : 10 + Math.floor(Math.random() * 15); // 10..24 plies
 
   for (let i = 0; i < target; i += 1) {
     if (chess.isGameOver()) break;
@@ -217,18 +231,18 @@ function fallbackContent(opts: GenerateOptions): GeneratedContent {
     segments.push({ moveIndex: i, text });
   }
 
-  const title = `A quiet line, move by move`;
+  const lineLabel = moves.slice(0, 4).join(" ");
+  const title = (opts.angle.label + ": " + lineLabel).slice(0, 90);
   return {
     title,
-    subtitle: `Fallback line: ${moves.slice(0, 4).join(" ")}`,
-    topicKey: slugify(`${title}-${Date.now()}`),
-    startFen: null,
+    subtitle: "Fallback legal line: " + lineLabel,
+    topicKey: slugify(opts.angle.id + "-" + lineLabel + "-" + Date.now()),
+    startFen,
     moves,
     segments,
     contentSource: "fallback",
     attempts: MAX_ATTEMPTS,
   };
-}
 
 // ---------------------------------------------------------------------------
 // Main entry
