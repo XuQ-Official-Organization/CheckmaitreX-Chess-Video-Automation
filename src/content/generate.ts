@@ -119,8 +119,8 @@ function buildPrompt(opts: GenerateOptions, feedback: string): string {
     "Rules:",
     "- moves: 4 to 40 plies, every move legal in sequence from startFen (or the initial position when startFen is null).",
     "- moves must be SAN, not coordinate notation.",
-    "- For a position study, the second FEN field (active color) must be w, so White makes the first move.",
-    "- Read the FEN active-color field before choosing the first move. Then alternate White and Black after every ply.",
+    "- For a position study, the FEN active-color field may be w or b. The first SAN move must belong to the side named by that field.",
+    "- Read the FEN active-color field before choosing the first move. Then alternate sides after every ply. Never change the active color just to force White to move.",
     "- Do not invent or estimate SAN. Every move must be legal from the exact board position after the previous move.",
     "- If validation feedback supplies a complete legal-move list, choose the corrected move from that list exactly.",
     `- segments: ${MIN_SEGMENTS} to ${MAX_SEGMENTS} items. moveIndex is the 0-based ply the narration refers to.`,
@@ -287,14 +287,11 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
       ? raw.moves.map((m) => String(m).trim()).filter((m) => m !== "")
       : [];
 
-    const positionStartsWithWhite = startFen !== null && startFen.trim().split(/\s+/)[1] === "w";
     const angleShapeValid = opts.angle.id === "position"
-      ? startFen !== null && positionStartsWithWhite && moves.length >= 4 && moves.length <= 8
+      ? startFen !== null && moves.length >= 4 && moves.length <= 8
       : startFen === null && moves.length >= 8 && moves.length <= 24;
     if (!angleShapeValid) {
-      feedback = opts.angle.id === "position" && startFen !== null && !positionStartsWithWhite
-        ? "for a position study, the FEN active-color field must be w (White to move first)"
-        : "the startFen or move count does not match the " + opts.angle.id + " angle requirements";
+      feedback = "the startFen or move count does not match the " + opts.angle.id + " angle requirements";
       continue;
     }
 
