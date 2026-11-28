@@ -13,7 +13,7 @@ on:
         default: "0"
 
 concurrency:
-  group: render-\${{ github.event.schedule || github.event.inputs.slot }}
+  group: render-${{ github.event.schedule || github.event.inputs.slot }}
   cancel-in-progress: false
 
 jobs:
@@ -38,10 +38,10 @@ jobs:
       - name: Resolve slot
         id: slot
         run: |
-          if [ "\${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SLOT="\${{ github.event.inputs.slot }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SLOT="${{ github.event.inputs.slot }}"
           else
-            case "\${{ github.event.schedule }}" in
+            case "${{ github.event.schedule }}" in
               "0 4 * * *") SLOT=0 ;;
               "0 10 * * *") SLOT=1 ;;
               "0 13 * * *") SLOT=2 ;;
@@ -54,9 +54,9 @@ jobs:
       - name: Request a job from the Worker
         id: job
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
-          SLOT: \${{ steps.slot.outputs.slot }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
           curl -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
@@ -80,8 +80,8 @@ jobs:
       - name: Record the video
         if: steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id)
@@ -94,8 +94,8 @@ jobs:
       - name: Fetch connected accounts
         if: steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           curl -sS "$WORKER_URL/api/accounts" \
@@ -109,8 +109,8 @@ jobs:
       - name: Report the results
         if: always() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           if [ ! -f posts.json ]; then
@@ -126,8 +126,8 @@ jobs:
       - name: Report failure
         if: failure() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           JOB_ID=$(cat job_id 2>/dev/null || echo "")
           if [ -n "$JOB_ID" ]; then
