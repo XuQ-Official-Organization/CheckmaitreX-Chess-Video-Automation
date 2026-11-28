@@ -187,7 +187,7 @@ function normalizeSegments(input: unknown, plyCount: number): NarrationSegment[]
     const record = item as Record<string, unknown>;
     const text = typeof record.text === "string" ? record.text.trim() : "";
     const moveIndex = Number(record.moveIndex);
-    const words = text.split(/\\s+/).filter(Boolean).length;
+    const words = text.split(/\s+/).filter(Boolean).length;
     if (words < 10 || words > 35 || !Number.isInteger(moveIndex) || moveIndex < 0 || moveIndex >= plyCount) {
       return null;
     }
