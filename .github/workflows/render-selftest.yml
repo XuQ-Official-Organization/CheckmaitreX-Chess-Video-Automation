@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: feat/batch-5-social-oauth
 
       - uses: actions/setup-python@v5
         with:
