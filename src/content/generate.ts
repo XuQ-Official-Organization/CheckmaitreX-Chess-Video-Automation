@@ -82,6 +82,8 @@ function closest(title: string, recent: string[]): { title: string; score: numbe
 
 function buildPrompt(opts: GenerateOptions, feedback: string): string {
   const minutes = Math.max(3, Math.round(opts.targetSeconds / 60));
+  const minWords = Math.floor(opts.targetSeconds * MIN_WORDS_PER_SECOND);
+  const maxWords = Math.ceil(opts.targetSeconds * MAX_WORDS_PER_SECOND);
   const banned = opts.recentTitles.length
     ? opts.recentTitles.slice(0, 40).map((t) => `- ${t}`).join("\n")
     : "- (nothing published yet)";
