@@ -28,7 +28,7 @@ jobs:
       - name: Check out the enhanced code
         uses: actions/checkout@v4
         with:
-          ref: quality/enhance-1-3min-video
+          ref: quality/reliable-ai-audio
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
