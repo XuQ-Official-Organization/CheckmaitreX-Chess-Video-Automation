@@ -5,10 +5,10 @@ import type { Angle } from "./angles";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_ATTEMPTS = 4;
-const MAX_SEGMENTS = 28;
-const MIN_SEGMENTS = 14;
-const MIN_WORDS_PER_SECOND = 2.25;
-const MAX_WORDS_PER_SECOND = 2.75;
+const MAX_SEGMENTS = 24;
+const MIN_SEGMENTS = 10;
+const MIN_WORDS_PER_SECOND = 2.2;
+const MAX_WORDS_PER_SECOND = 2.8;
 const SIMILARITY_LIMIT = 0.6;
 
 export interface GeneratedContent {
@@ -81,7 +81,7 @@ function closest(title: string, recent: string[]): { title: string; score: numbe
 // ---------------------------------------------------------------------------
 
 function buildPrompt(opts: GenerateOptions, feedback: string): string {
-  const minutes = Math.max(3, Math.round(opts.targetSeconds / 60));
+  const minutes = (opts.targetSeconds / 60).toFixed(1);
   const minWords = Math.floor(opts.targetSeconds * MIN_WORDS_PER_SECOND);
   const maxWords = Math.ceil(opts.targetSeconds * MAX_WORDS_PER_SECOND);
   const banned = opts.recentTitles.length
@@ -89,10 +89,12 @@ function buildPrompt(opts: GenerateOptions, feedback: string): string {
     : "- (nothing published yet)";
 
   return [
-    `You write one chess video, about ${minutes} minutes long, for a daily channel.`,
+    `You write one premium chess video, approximately ${minutes} minutes long, for a daily chess channel.`,
     "",
-    "Pick ONE chess-related subject. Any subject. There is no list to choose from and no quota to fill.",
-    "Do not pick the first obvious subject that comes to mind; go one level deeper than that.",
+    "Create a complete, original, factually careful chess lesson or story with a clear educational payoff.",
+    "Avoid filler, generic statements, repeated ideas, empty hype, and move-by-move narration that merely names moves.",
+    "Explain WHY each important move or idea matters, what the opponent threatens, and what the viewer should learn.",
+    "Use concrete chess vocabulary accurately. Never invent historical facts, player quotes, tournament details, or engine evaluations.",
     "",
     `ANGLE: ${opts.angle.label}`,
     `SHAPE: ${opts.angle.shape}`,
@@ -121,6 +123,8 @@ function buildPrompt(opts: GenerateOptions, feedback: string): string {
     "- Each segment should contain about 20 to 45 spoken words, not a short caption.",
     `- Total narration must contain ${minWords} to ${maxWords} words, targeting ${opts.targetSeconds} seconds.`,
     "- Never invent a move. If you are unsure of a line, choose a shorter line you are sure about.",
+    "- Keep the script engaging when spoken aloud; write natural sentences, not database labels or bullet fragments.",
+    "- Do not claim a move is winning, forced, brilliant, or best unless the supplied line proves the claim.",
     feedback ? `\nYour previous attempt was rejected: ${feedback}\nFix exactly that and return the full JSON again.` : "",
   ].join("\n");
 }
@@ -181,68 +185,13 @@ function normalizeSegments(input: unknown, plyCount: number): NarrationSegment[]
     const record = item as Record<string, unknown>;
     const text = typeof record.text === "string" ? record.text.trim() : "";
     const moveIndex = Number(record.moveIndex);
-    if (!text || !Number.isInteger(moveIndex) || moveIndex < 0 || moveIndex >= plyCount) {
+    const words = text.split(/\\s+/).filter(Boolean).length;
+    if (words < 10 || words > 35 || !Number.isInteger(moveIndex) || moveIndex < 0 || moveIndex >= plyCount) {
       return null;
     }
     out.push({ moveIndex, text });
   }
   return out;
-}
-
-// ---------------------------------------------------------------------------
-// Fallback: legal by construction, no engine, no container
-// ---------------------------------------------------------------------------
-
-function fallbackContent(opts: GenerateOptions): GeneratedContent {
-  const chess = new Chess();
-  const moves: string[] = [];
-  let startFen: string | null = null;
-
-  // Position-study fallback starts from a legal middlegame position.
-  if (opts.angle.id === "position") {
-    for (let i = 0; i < 8 && !chess.isGameOver(); i += 1) {
-      const legal = chess.moves();
-      if (legal.length === 0) break;
-      chess.move(legal[Math.floor(Math.random() * legal.length)]);
-    }
-    startFen = chess.fen();
-  }
-
-  const target = opts.angle.id === "position"
-    ? 4 + Math.floor(Math.random() * 5)
-    : 10 + Math.floor(Math.random() * 15); // 10..24 plies
-
-  for (let i = 0; i < target; i += 1) {
-    if (chess.isGameOver()) break;
-    const legal = chess.moves();
-    if (legal.length === 0) break;
-    const pick = legal[Math.floor(Math.random() * legal.length)];
-    chess.move(pick);
-    moves.push(pick);
-  }
-
-  const segments: NarrationSegment[] = [];
-  for (let i = 0; i < moves.length; i += 2) {
-    const white = moves[i];
-    const black = moves[i + 1];
-    const text = black
-      ? `White plays ${white}, and Black answers ${black}.`
-      : `White plays ${white}.`;
-    segments.push({ moveIndex: i, text });
-  }
-
-  const lineLabel = moves.slice(0, 4).join(" ");
-  const title = (opts.angle.label + ": " + lineLabel).slice(0, 90);
-  return {
-    title,
-    subtitle: "Fallback legal line: " + lineLabel,
-    topicKey: slugify(opts.angle.id + "-" + lineLabel + "-" + Date.now()),
-    startFen,
-    moves,
-    segments,
-    contentSource: "fallback",
-    attempts: MAX_ATTEMPTS,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +230,7 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
                   type: "object",
                   properties: {
                     moveIndex: { type: "integer", minimum: 0 },
-                    text: { type: "string", minLength: 40 },
+                    text: { type: "string", minLength: 60 },
                   },
                   required: ["moveIndex", "text"],
                   additionalProperties: false,
@@ -293,7 +242,9 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
           },
         },
         temperature,
-        max_tokens: 4096,
+        max_tokens: 6144,
+        repetition_penalty: 1.08,
+        frequency_penalty: 0.15,
       } as never);
     } catch (err) {
       feedback = "the model inference failed (" + (err as Error).message + ")";
@@ -377,6 +328,7 @@ export async function generateContent(env: Env, opts: GenerateOptions): Promise<
     };
   }
 
-  console.warn(`generate: falling back after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  return fallbackContent(opts);
+  const reason = feedback || "no valid AI response was produced";
+  console.error(`generate: rejected all ${MAX_ATTEMPTS} AI attempts; refusing low-quality fallback content. Last reason: ${reason}`);
+  throw new Error(`AI_CONTENT_GENERATION_FAILED after ${MAX_ATTEMPTS} attempts: ${reason}`);
 }
