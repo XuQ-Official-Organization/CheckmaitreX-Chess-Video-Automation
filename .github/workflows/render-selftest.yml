@@ -83,7 +83,7 @@ jobs:
                   {"id": "hero", "color": "#f6821f", "height": 1.0},
                   {"id": "rival", "color": "#4a9eda", "height": 1.05},
               ],
-              "startFen": None,
+              "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
               "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"],
               "segments": segments,
               "outputPrefix": "selftest",
