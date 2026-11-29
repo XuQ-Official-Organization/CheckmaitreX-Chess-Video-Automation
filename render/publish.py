@@ -59,6 +59,111 @@ def publish_facebook(account, video, path):
 
 
 # ---------------------------------------------------------------------------
+# Instagram Reels — direct resumable upload to Meta (no public media URL)
+# Requires Facebook Login for Business with Instagram publishing permissions.
+# ---------------------------------------------------------------------------
+
+
+def publish_instagram(account, video, path):
+    instagram_id = account.get("external_id") or (account.get("extra") or {}).get("instagramUserId")
+    if not instagram_id:
+        fail("no Instagram professional account id stored")
+
+    size = Path(path).stat().st_size
+    token = account["access_token"]
+
+    # 1) Create a resumable Reel container.
+    create = requests.post(
+        f"{GRAPH}/{instagram_id}/media",
+        data={
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption(video)[:2200],
+            "share_to_feed": "true",
+            "access_token": token,
+        },
+        timeout=120,
+    )
+    created = create.json()
+    container_id = created.get("id")
+    upload_uri = created.get("uri")
+    if create.status_code >= 400 or not container_id or not upload_uri:
+        error = (created.get("error") or {}).get("message")
+        fail(error or f"Instagram container creation returned HTTP {create.status_code}")
+
+    # 2) Send the MP4 bytes directly from the GitHub Actions runner.
+    with open(path, "rb") as handle:
+        upload = requests.post(
+            upload_uri,
+            data=handle,
+            headers={
+                "authorization": f"OAuth {token}",
+                "offset": "0",
+                "file_size": str(size),
+                "content-type": "application/octet-stream",
+            },
+            timeout=1800,
+        )
+
+    try:
+        uploaded = upload.json()
+    except ValueError:
+        uploaded = {}
+    if upload.status_code >= 400 or uploaded.get("success") is not True:
+        debug = uploaded.get("debug_info") or {}
+        fail(debug.get("message") or uploaded.get("message") or f"Instagram direct upload returned HTTP {upload.status_code}")
+
+    # 3) Wait for Meta to finish processing before publishing.
+    status_data = {}
+    for attempt in range(5):
+        status = requests.get(
+            f"{GRAPH}/{container_id}",
+            params={"fields": "status_code,status", "access_token": token},
+            timeout=60,
+        )
+        status_data = status.json()
+        if status.status_code >= 400 or status_data.get("error"):
+            fail((status_data.get("error") or {}).get("message", f"Instagram status check returned HTTP {status.status_code}"))
+        state = status_data.get("status_code")
+        if state == "FINISHED":
+            break
+        if state in ("ERROR", "EXPIRED"):
+            fail(f"Instagram container processing ended with {state}: {status_data.get('status', '')}")
+        if attempt < 4:
+            time.sleep(60)
+    else:
+        fail(f"Instagram container did not reach FINISHED within five minutes: {status_data.get('status_code', 'unknown')}")
+
+    # 4) Publish the finished Reel.
+    published = requests.post(
+        f"{GRAPH}/{instagram_id}/media_publish",
+        data={"creation_id": container_id, "access_token": token},
+        timeout=120,
+    )
+    published_data = published.json()
+    media_id = published_data.get("id")
+    if published.status_code >= 400 or not media_id:
+        error = (published_data.get("error") or {}).get("message")
+        fail(error or f"Instagram publish returned HTTP {published.status_code}")
+
+    # A permalink is useful for verification, but a read failure must not
+    # turn a confirmed publish into a failed post record.
+    permalink = None
+    try:
+        media = requests.get(
+            f"{GRAPH}/{media_id}",
+            params={"fields": "permalink", "access_token": token},
+            timeout=60,
+        )
+        if media.ok:
+            permalink = media.json().get("permalink")
+    except requests.RequestException:
+        pass
+
+    return {"id": media_id, "url": permalink}
+
+
+# ---------------------------------------------------------------------------
 # TikTok — FILE_UPLOAD, chunked PUT to the upload_url it hands back
 # ---------------------------------------------------------------------------
 
@@ -257,6 +362,7 @@ def publish_youtube(account, video, path):
 
 PUBLISHERS = {
     "facebook": ("landscape", publish_facebook),
+    "instagram": ("vertical", publish_instagram),
     "tiktok": ("verticalShort", publish_tiktok),
     "x": ("landscape", publish_x),
     "youtube": ("landscape", publish_youtube),
