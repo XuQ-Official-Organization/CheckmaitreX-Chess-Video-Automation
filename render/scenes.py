@@ -97,11 +97,11 @@ def draw_prop(draw,name,t,W,H,ground,fen=None):
         w,h=W*0.38,H*0.035
         draw.rectangle([W/2-w/2,ground-h,W/2+w/2,ground],fill=WOOD)
     elif name=="board":
-        size=H*0.20; x0,y0=W/2-size/2,ground-size-H*0.04
+        size=H*(0.32 if W>H else 0.20); x0,y0=W/2-size/2,ground-size-H*0.04
         draw.rectangle([x0,y0,x0+size,y0+size],fill=LIGHT_SQ); cell=size/8
         for row in range(8):
             for col in range(8):
-                if (row+col)%2: draw.rectangle([x0+col*cell,y0+row*cell,x0+(col+1)*cell,y0+(row+1)*cell],fill=DARK_SQ)
+                if (row+col)%2==0: draw.rectangle([x0+col*cell,y0+row*cell,x0+(col+1)*cell,y0+(row+1)*cell],fill=DARK_SQ)
         if isinstance(fen,str) and fen:
             rows=fen.split()[0].split("/")
             glyphs={"K":"♔","Q":"♕","R":"♖","B":"♗","N":"♘","P":"♙",
