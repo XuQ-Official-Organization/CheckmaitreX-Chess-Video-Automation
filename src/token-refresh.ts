@@ -93,7 +93,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
 
   // Facebook Page tokens are stored separately from the short-lived user token.
   // They are not refreshed through the generic OAuth refresh-token grant.
-  if (row.platform === "facebook" || !row.expires_at) {
+  if (row.platform === "facebook" || row.platform === "instagram" || !row.expires_at) {
     return {
       access_token: accessToken,
       external_id: row.external_id,
