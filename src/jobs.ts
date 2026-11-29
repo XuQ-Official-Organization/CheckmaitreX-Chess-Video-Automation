@@ -116,6 +116,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     brand: env.BRAND_NAME,
     startFen: null,
     moves: [],
+    cast: content.cast,
     segments,
     outputPrefix: `videos/${jobId}`,
     width: Number(env.VIDEO_WIDTH) || 1920,

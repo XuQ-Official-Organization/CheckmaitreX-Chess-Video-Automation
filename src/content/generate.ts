@@ -1,4 +1,4 @@
-import type { Env, NarrationSegment, StageActor } from "../types";
+import type { Env, NarrationSegment, StageActor, StoryCharacter } from "../types";
 import type { Angle } from "./angles";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -14,11 +14,14 @@ const ARMS = ["down", "reach", "up", "crossed", "chin", "point"] as const;
 const MOTIONS = ["still", "bob", "sway", "walk", "hop", "tremble"] as const;
 const FACES = ["left", "right"] as const;
 const PROPS = ["table", "board", "clock", "crowd", "bubble"] as const;
+const ENVIRONMENTS = ["hall", "castle", "street", "room", "arena", "outdoor", "void"] as const;
+const SHOTS = ["wide", "two", "medium", "group", "close"] as const;
 
 export interface GeneratedContent {
   title: string;
   subtitle: string;
   topicKey: string;
+  cast: StoryCharacter[];
   segments: NarrationSegment[];
   contentSource: "llm" | "fallback";
   attempts: number;
@@ -29,7 +32,7 @@ export interface GenerateOptions {
   recentTitles: string[];
   targetSeconds: number;
 }
-interface RawPlan { title?: unknown; subtitle?: unknown; segments?: unknown; }
+interface RawPlan { title?: unknown; subtitle?: unknown; cast?: unknown; segments?: unknown; }
 
 const STOPWORDS = new Set([
   "the","a","an","and","or","of","in","on","to","for","with","is","are","how",
@@ -66,92 +69,91 @@ function pick<T extends readonly string[]>(allowed:T,value:unknown,fallback:T[nu
   const text=typeof value==="string"?value.trim().toLowerCase():"";
   return (allowed as readonly string[]).includes(text)?text as T[number]:fallback;
 }
-function normalizeActor(raw:unknown,index:number):StageActor {
+function normalizeCast(raw:unknown):StoryCharacter[] {
+  const source=Array.isArray(raw)?raw:[];
+  const out:StoryCharacter[]=[];
+  for(const item of source.slice(0,6)){
+    if(!item||typeof item!=="object")continue;
+    const rec=item as Record<string,unknown>;
+    const id=typeof rec.id==="string"?rec.id.trim().toLowerCase().replace(/[^a-z0-9_-]/g,"").slice(0,24):"";
+    if(!id||out.some((x)=>x.id===id))continue;
+    const height=Number(rec.height);
+    out.push({id,color:typeof rec.color==="string"&&/^#[0-9a-fA-F]{6}$/.test(rec.color)?rec.color:"#e6e8eb",
+      height:Number.isFinite(height)?Math.min(1.5,Math.max(.65,height)):1});
+  }
+  return out.length?out:[{id:"hero",color:"#f6821f",height:1},{id:"rival",color:"#4a9eda",height:1.05}];
+}
+function normalizeActor(raw:unknown,index:number,cast:StoryCharacter[]):StageActor {
   const rec=raw&&typeof raw==="object"?(raw as Record<string,unknown>):{};
+  const ids=cast.map((x)=>x.id);
+  const id=typeof rec.id==="string"&&ids.includes(rec.id)?rec.id:ids[Math.min(index,ids.length-1)];
   const x=Number(rec.x);
-  return {
-    x:Number.isFinite(x)?Math.min(0.9,Math.max(0.1,x)):0.3+index*0.2,
-    pose:pick(POSES,rec.pose,"stand"),
-    arms:pick(ARMS,rec.arms,"down"),
-    motion:pick(MOTIONS,rec.motion,"still"),
-    face:pick(FACES,rec.face,"right"),
-  };
+  return {id,x:Number.isFinite(x)?Math.min(.9,Math.max(.1,x)):.3+index*.2,
+    pose:pick(POSES,rec.pose,"stand"),arms:pick(ARMS,rec.arms,"down"),
+    motion:pick(MOTIONS,rec.motion,"still"),face:pick(FACES,rec.face,"right")};
 }
-function normalizeStage(raw:unknown):{actors:StageActor[];props:string[]} {
+function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];props:string[];environment:typeof ENVIRONMENTS[number];camera:{shot:typeof SHOTS[number];focus:number}} {
   const rec=raw&&typeof raw==="object"?(raw as Record<string,unknown>):{};
-  const actors=Array.isArray(rec.actors)
-    ?rec.actors.slice(0,MAX_ACTORS).map((a,i)=>normalizeActor(a,i)):[];
-  const props=Array.isArray(rec.props)
-    ?rec.props.map((p)=>typeof p==="string"?p.trim().toLowerCase():"")
-      .filter((p)=>(PROPS as readonly string[]).includes(p)).slice(0,MAX_PROPS):[];
-  return {actors:actors.length?actors:[normalizeActor({},0)],props};
+  const actors=Array.isArray(rec.actors)?rec.actors.slice(0,MAX_ACTORS).map((a,i)=>normalizeActor(a,i,cast)):[];
+  const props=Array.isArray(rec.props)?rec.props.map((p)=>typeof p==="string"?p.trim().toLowerCase():"")
+    .filter((p)=>(PROPS as readonly string[]).includes(p)).slice(0,MAX_PROPS):[];
+  const camera=rec.camera&&typeof rec.camera==="object"?(rec.camera as Record<string,unknown>):{};
+  const focus=Number(camera.focus);
+  return {actors:actors.length?actors:[normalizeActor({id:cast[0].id},0,cast)],props,
+    environment:pick(ENVIRONMENTS,rec.environment,"void"),
+    camera:{shot:pick(SHOTS,camera.shot,"wide"),focus:Number.isFinite(focus)?Math.min(.85,Math.max(.15,focus)):.5}};
 }
-function normalizeSegments(input:unknown):NarrationSegment[]|null {
+function normalizeSegments(input:unknown,cast:StoryCharacter[]):NarrationSegment[]|null {
   if(!Array.isArray(input))return null;
   const out:NarrationSegment[]=[];
   for(const item of input.slice(0,MAX_SEGMENTS)){
     if(!item||typeof item!=="object")continue;
-    const rec=item as Record<string,unknown>;
-    const text=typeof rec.text==="string"?rec.text.trim():"";
+    const rec=item as Record<string,unknown>; const text=typeof rec.text==="string"?rec.text.trim():"";
     if(!text)continue;
-    const stage=normalizeStage(rec);
-    out.push({moveIndex:0,text,actors:stage.actors,props:stage.props});
+    const stage=normalizeStage(rec,cast);
+    out.push({moveIndex:0,text,actors:stage.actors,props:stage.props,environment:stage.environment,camera:stage.camera});
   }
   return out.length<MIN_SEGMENTS?null:out;
 }
 
 function buildPrompt(opts:GenerateOptions):string {
-  const minWords=Math.round(opts.targetSeconds*2.2);
-  const maxWords=Math.round(opts.targetSeconds*3.0);
-  return `You are the writer and director for a daily chess storytelling channel.
-
-Tell ONE story about chess. It can be real history, a legend, a player's life, or an original fiction. It must be about chess, but it does NOT need to describe moves or a board.
-
+  const minWords=Math.round(opts.targetSeconds*2.2),maxWords=Math.round(opts.targetSeconds*3.0);
+  return `You are the writer, storyboard artist and animation director for a daily chess storytelling channel.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
-
 NOVELTY NUDGE: ${opts.seed}
-Treat this as a nudge, not a cage.
-
-Do not reuse any of these already-published titles:
+Do not reuse these published titles:
 ${opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n")||"- (none yet)"}
 
-For every segment you also direct the animation. Two stick figures act out what the narrator is saying. Match the acting to the words — if someone walks out, use motion "walk"; if the crowd reacts, add the "crowd" prop; if someone is thinking, use arms "chin".
-
-Allowed values, use nothing else:
-- pose: stand, sit, lean, slump, cheer
-- arms: down, reach, up, crossed, chin, point
-- motion: still, bob, sway, walk, hop, tremble
-- face: left, right
-- props: table, board, clock, crowd, bubble
-
-Return ONLY a JSON object, no prose, no markdown fence:
+Create one coherent chess story and direct its animated stickman scenes. The story controls the animation.
+First define a CAST of 1-6 reusable characters. Each character has a unique stable id, a hex color, and a relative height. Reuse those ids in every segment; never change identity colors/heights mid-story.
+For every segment choose a story-specific environment and camera shot. Environments: hall, castle, street, room, arena, outdoor, void.
+Camera shots: wide, two, medium, group, close. focus is a horizontal value from 0.15 to 0.85.
+Allowed poses: stand, sit, lean, slump, cheer. arms: down, reach, up, crossed, chin, point.
+motions: still, bob, sway, walk, hop, tremble. face: left, right.
+props: table, board, clock, crowd, bubble.
+Return ONLY JSON:
 {
-  "title": "max 60 chars, specific, no clickbait",
-  "subtitle": "max 90 chars",
-  "segments": [
-    {
-      "text": "one or two spoken sentences",
-      "actors": [
-        { "x": 0.30, "pose": "sit", "arms": "reach", "motion": "bob", "face": "right" }
-      ],
-      "props": ["table", "board"]
-    }
-  ]
+ "title":"specific title, max 60 chars",
+ "subtitle":"max 90 chars",
+ "cast":[{"id":"hero","color":"#f6821f","height":1.0},{"id":"rival","color":"#4a9eda","height":1.05}],
+ "segments":[{"text":"spoken narration","environment":"hall",
+ "camera":{"shot":"medium","focus":0.4},
+ "actors":[{"id":"hero","x":0.3,"pose":"sit","arms":"reach","motion":"still","face":"right"}],
+ "props":["table","board"]}]
 }
-
 Rules:
-- segments: ${MIN_SEGMENTS} to ${MAX_SEGMENTS} items.
-- Total narration: ${minWords} to ${maxWords} words. Roughly ${opts.targetSeconds} seconds of speech.
-- The FIRST segment must hook the listener in one sentence. No "welcome", no "in this video".
-- actors: 1 to ${MAX_ACTORS} per segment. x is 0.1 to 0.9, left to right.
-- props: 0 to ${MAX_PROPS} per segment.
-- Vary the staging between segments. Do not repeat the same actors and props for the whole story.
-- Never invent a historical fact and present it as real. If it is a legend, say so. If it is fiction, do not name real people.
-- No markdown, no emoji, no stage directions inside the text.`;
+- segments: ${MIN_SEGMENTS} to ${MAX_SEGMENTS}; each text has 1-2 spoken sentences.
+- Total narration: ${minWords} to ${maxWords} words, approximately ${opts.targetSeconds} seconds.
+- First segment hooks immediately. No welcome or video introduction.
+- 1-3 actors and 0-3 props per segment. Actor ids must exist in cast.
+- Vary scenes, environments, camera shots, actions and staging according to the story.
+- Match visible actions to narration; no unrelated props or arbitrary scene changes.
+- Do not invent historical facts. Label legends as legends; fiction must not be presented as fact.
+- No stage directions inside narration text. Output valid JSON only.`;
 }
 
-const FALLBACK_STORY:Array<{text:string;actors:StageActor[];props:string[]}>= [
+const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;props:string[]}>= [
 {text:"In a crowded hall in 1851, a young man sat down at a chessboard with nothing to lose.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board","crowd"]},
 {text:"Nobody in the room knew his name. Nobody expected him to last an hour.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["crowd"]},
 {text:"His opponent was famous, feared, and completely certain of the result.",actors:[{x:0.6,pose:"stand",arms:"crossed",motion:"still",face:"left"}],props:["crowd"]},
@@ -171,9 +173,13 @@ const FALLBACK_STORY:Array<{text:string;actors:StageActor[];props:string[]}>= [
 ];
 
 function fallbackContent():GeneratedContent {
+  const cast:StoryCharacter[]=[{id:"hero",color:"#f6821f",height:1},{id:"rival",color:"#4a9eda",height:1.05}];
   return {title:"The man who walked out",subtitle:"A chess story with no name attached",
-    topicKey:"the-man-who-walked-out",
-    segments:FALLBACK_STORY.map((s)=>({moveIndex:0,...s})),
+    topicKey:"the-man-who-walked-out",cast,
+    segments:FALLBACK_STORY.map((s,i)=>({moveIndex:0,text:s.text,
+      actors:s.actors.map((a,j)=>({...a,id:j===0?"hero":"rival"})),
+      props:s.props,environment:i<4?"hall":i<12?"arena":"street",
+      camera:{shot:i%4===0?"wide":i%4===1?"medium":"two",focus:.5}})),
     contentSource:"fallback",attempts:0};
 }
 
@@ -200,10 +206,11 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     if(near.score>=SIMILARITY_LIMIT){
       feedback=`title "${title}" is too close to the already-published "${near.title}"`;continue;
     }
-    const segments=normalizeSegments(raw.segments);
+    const cast=normalizeCast(raw.cast);
+    const segments=normalizeSegments(raw.segments,cast);
     if(!segments){feedback=`segments must be ${MIN_SEGMENTS} to ${MAX_SEGMENTS} objects with a text field`;continue;}
     const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim().slice(0,120):"";
-    return {title,subtitle,topicKey:slugify(title),segments,
+    return {title,subtitle,topicKey:slugify(title),cast,segments,
       contentSource:"llm",attempts:attempt+1};
   }
   console.warn(`generate: falling back after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);

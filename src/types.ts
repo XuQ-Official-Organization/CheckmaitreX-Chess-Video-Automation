@@ -9,9 +9,7 @@ export interface Env {
   VERTICAL_SHORT_MAX_SEC: string;
   PUBLIC_BASE_URL: string;
   AUTO_APPROVE: string;
-  /** Shared secret for /review, /connect and the /api/* endpoints. */
   REVIEW_TOKEN?: string;
-  /** Any long passphrase. Encrypts stored OAuth tokens. */
   TOKEN_ENCRYPTION_KEY?: string;
   META_APP_ID?: string;
   META_APP_SECRET?: string;
@@ -23,7 +21,14 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
 }
 
+export interface StoryCharacter {
+  id: string;
+  color: string;
+  height: number;
+}
+
 export interface StageActor {
+  id: string;
   x: number;
   pose: "stand" | "sit" | "lean" | "slump" | "cheer";
   arms: "down" | "reach" | "up" | "crossed" | "chin" | "point";
@@ -36,10 +41,14 @@ export interface NarrationSegment {
   text: string;
   actors?: StageActor[];
   props?: string[];
+  environment?: "hall" | "castle" | "street" | "room" | "arena" | "outdoor" | "void";
+  camera?: {
+    shot: "wide" | "two" | "medium" | "group" | "close";
+    focus: number;
+  };
 }
 
 export interface RenderSegment extends NarrationSegment {
-  /** MP3 bytes, base64-encoded. No object storage is involved. */
   audioBase64: string;
 }
 
@@ -50,6 +59,7 @@ export interface RenderPayload {
   brand: string;
   startFen: string | null;
   moves: string[];
+  cast: StoryCharacter[];
   segments: RenderSegment[];
   outputPrefix: string;
   width: number;
@@ -64,7 +74,6 @@ export interface RenderResult {
     vertical: string;
     verticalShort: string | null;
   };
-  /** Local paths on the runner. Used by publish.py, never stored. */
   files?: {
     landscape: string;
     vertical: string;
