@@ -33,10 +33,20 @@ export interface StartJobResult {
 export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
   const day = manilaDay();
 
-  const published = await env.DB.prepare("SELECT id FROM videos WHERE day = ? AND slot = ?")
+  // A video is considered published only after Facebook confirms a post ID.
+  // A rendered video with a missing/failed Facebook post must be retryable.
+  const existingVideo = await env.DB.prepare(
+    `SELECT v.id, p.status AS facebook_status
+     FROM videos v
+     LEFT JOIN posts p ON p.video_id = v.id AND p.platform = 'facebook'
+     WHERE v.day = ? AND v.slot = ?`,
+  )
     .bind(day, slot)
-    .first<{ id: string }>();
-  if (published) return { status: "already_published", jobId: published.id };
+    .first<{ id: string; facebook_status: string | null }>();
+
+  if (existingVideo?.facebook_status === "posted") {
+    return { status: "already_published", jobId: existingVideo.id };
+  }
 
   const existing = await env.DB.prepare(
     "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
@@ -44,12 +54,22 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .bind(day, slot)
     .first<{ id: string; payload: string; status: string }>();
 
-  if (existing && existing.status !== "failed") {
-    return {
-      status: "already_rendering",
-      jobId: existing.id,
-      payload: JSON.parse(existing.payload) as StoredPayload,
-    };
+  if (existing) {
+    if (existing.status === "pending") {
+      return { status: "already_rendering", jobId: existing.id };
+    }
+
+    // Reuse the original generated content and embedded narration audio. This
+    // avoids creating a duplicate video record when publishing needs a retry.
+    const payload = JSON.parse(existing.payload) as StoredPayload;
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
+    )
+      .bind(now, existing.id)
+      .run();
+
+    return { status: "ready", jobId: existing.id, payload };
   }
 
   const angle = pickAngle(slot);
