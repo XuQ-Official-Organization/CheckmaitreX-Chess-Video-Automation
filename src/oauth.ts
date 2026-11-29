@@ -12,11 +12,6 @@ function randomToken(bytes = 32): string {
   return base64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-async function pkceChallenge(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-  return base64url(new Uint8Array(digest));
-}
-
 function envValue(env: Env, name: string): string | undefined {
   const value = (env as unknown as Record<string, unknown>)[name];
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
@@ -83,12 +78,11 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   }
 
   const state = randomToken(16);
-  const verifier = platform.pkce ? randomToken(48) : null;
 
   await env.DB.prepare(
     "INSERT INTO oauth_states (state, platform, code_verifier, created_at) VALUES (?, ?, ?, ?)",
   )
-    .bind(state, platform.id, verifier, new Date().toISOString())
+    .bind(state, platform.id, null, new Date().toISOString())
     .run();
 
   const authorize = new URL(platform.authorizeUrl);
@@ -112,11 +106,6 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
 
   for (const [key, value] of Object.entries(platform.extraAuthParams ?? {})) {
     params.set(key, value);
-  }
-
-  if (verifier) {
-    params.set("code_challenge", await pkceChallenge(verifier));
-    params.set("code_challenge_method", "S256");
   }
 
   return Response.redirect(authorize.toString(), 302);
@@ -182,7 +171,6 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
       clientSecret,
       code,
       redirectUri(env, platform),
-      stored.code_verifier,
     );
   } catch (err) {
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
@@ -263,7 +251,6 @@ async function exchangeCode(
   clientSecret: string,
   code: string,
   redirect: string,
-  verifier: string | null,
 ): Promise<TokenResponse> {
   const form = new URLSearchParams();
   if (platform.id !== "facebook") form.set("grant_type", "authorization_code");
@@ -278,10 +265,6 @@ async function exchangeCode(
   if (platform.id === "tiktok") {
     form.set("client_key", clientId);
     form.set("client_secret", clientSecret);
-  } else if (platform.id === "x") {
-    headers.authorization = `Basic ${btoa(`${clientId}:${clientSecret}`)}`;
-    form.set("client_id", clientId);
-    if (verifier) form.set("code_verifier", verifier);
   } else {
     form.set("client_id", clientId);
     form.set("client_secret", clientSecret);
@@ -362,17 +345,6 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
     return {
       name: user?.display_name ?? user?.username ?? null,
       id: user?.open_id ?? null,
-      extra: {},
-    };
-  }
-
-  if (platform.id === "x") {
-    const response = await fetch("https://api.x.com/2/users/me", { headers: auth });
-    const data = (await response.json()) as { data?: { id?: string; username?: string } };
-
-    return {
-      name: data.data?.username ? `@${data.data.username}` : null,
-      id: data.data?.id ?? null,
       extra: {},
     };
   }
