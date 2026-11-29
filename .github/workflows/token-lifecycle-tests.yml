@@ -1,0 +1,49 @@
+name: Token lifecycle validation
+
+on:
+  pull_request:
+    branches:
+      - feat/batch-5-social-oauth
+    paths:
+      - "src/token-refresh.ts"
+      - "src/oauth.ts"
+      - "src/connect.ts"
+      - "src/platforms.ts"
+      - "tests/**"
+      - "migrations/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/token-lifecycle-tests.yml"
+  push:
+    branches:
+      - feat/persistent-platform-connections
+    paths:
+      - "src/token-refresh.ts"
+      - "src/oauth.ts"
+      - "src/connect.ts"
+      - "src/platforms.ts"
+      - "tests/**"
+      - "migrations/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/token-lifecycle-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: OAuth scope regression tests
+        run: npm run test:oauth-scopes
+      - name: Token lifecycle tests
+        run: npm run test:token-lifecycle
