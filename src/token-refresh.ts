@@ -27,7 +27,7 @@ function secret(env: Env, name: string): string {
   return value.trim();
 }
 
-async function readTokenResponse(response: Response, platform: string): Promise<RefreshedToken> {
+export async function readTokenResponse(response: Response, platform: string): Promise<RefreshedToken> {
   const raw = await response.text();
   let data: Record<string, unknown>;
   try {
@@ -43,6 +43,15 @@ async function readTokenResponse(response: Response, platform: string): Promise<
   }
   if (typeof data.expires_in !== "number" || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
     throw new Error(`${platform} token refresh returned an invalid expiry.`);
+  }
+  if (typeof data.refresh_expires_in === "number" && data.refresh_expires_in <= 0) {
+    throw new Error(`${platform} refresh token has expired; reauthorization is required.`);
+  }
+  if (platform === "tiktok" &&
+      (typeof data.refresh_token !== "string" || !data.refresh_token ||
+       typeof data.refresh_expires_in !== "number" ||
+       !Number.isFinite(data.refresh_expires_in) || data.refresh_expires_in <= 0)) {
+    throw new Error("TikTok refresh response omitted its rotated refresh token or expiry; reconnect is required.");
   }
 
   return {
