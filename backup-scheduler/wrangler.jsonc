@@ -19,12 +19,12 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["DispatchGuard"]
+  "exports": {
+    "DispatchGuard": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
-  ],
+  },
   "vars": {
     "GITHUB_OWNER": "XuQ-Official-Organization",
     "GITHUB_REPO": "CheckmaitreX-Chess-Video-Automation",
