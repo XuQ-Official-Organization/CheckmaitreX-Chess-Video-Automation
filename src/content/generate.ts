@@ -153,7 +153,7 @@ Rules:
 - No stage directions inside narration text. Output valid JSON only.`;
 }
 
-const FALLBACK_STORY:Array<{text:string;actors:StageActor[];props:string[]}>= [
+const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;props:string[]}>= [
 {text:"In a crowded hall in 1851, a young man sat down at a chessboard with nothing to lose.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board","crowd"]},
 {text:"Nobody in the room knew his name. Nobody expected him to last an hour.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["crowd"]},
 {text:"His opponent was famous, feared, and completely certain of the result.",actors:[{x:0.6,pose:"stand",arms:"crossed",motion:"still",face:"left"}],props:["crowd"]},
