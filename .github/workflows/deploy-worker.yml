@@ -8,8 +8,8 @@ on:
         required: true
         type: choice
         options:
-          - restore/pre-quality-request-c862422
-        default: restore/pre-quality-request-c862422
+          - main
+        default: main
 
 permissions:
   contents: read
