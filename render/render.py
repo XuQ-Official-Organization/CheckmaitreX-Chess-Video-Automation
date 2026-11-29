@@ -168,6 +168,7 @@ def main():
     size=landscape.stat().st_size+vertical.stat().st_size+(short.stat().st_size if short else 0)
     result={"variants":{"landscape":"landscape.mp4","vertical":"vertical.mp4","verticalShort":"vertical_short.mp4" if short else None},
       "files":{"landscape":str(landscape.resolve()),"vertical":str(vertical.resolve()),"verticalShort":str(short.resolve()) if short else None},
-      "durationSec":round(total,2),"sizeBytes":size,"segmentCount":len(segments),\n      "fps":fps,"quality":{"status":"PASS","landscape":landscape_meta,"vertical":vertical_meta,"verticalShort":short_meta}}
+      "durationSec":round(total,2),"sizeBytes":size,"segmentCount":len(segments),
+      "fps":fps,"quality":{"status":"PASS","landscape":landscape_meta,"vertical":vertical_meta,"verticalShort":short_meta}}
     rp.write_text(json.dumps(result,indent=2)); print(json.dumps(result,indent=2))
 if __name__=="__main__": main()
