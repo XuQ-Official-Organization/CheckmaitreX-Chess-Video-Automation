@@ -146,7 +146,7 @@ async function markConnectionHealthy(env: Env, platform: string): Promise<void> 
     .run();
 }
 
-async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
+export async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
   const accessToken = await decryptToken(passphrase, row.access_token);
 
