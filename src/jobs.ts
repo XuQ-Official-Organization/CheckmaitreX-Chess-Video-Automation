@@ -99,7 +99,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     angle,
     seed,
     recentTitles,
-    targetSeconds: Number(env.TARGET_DURATION_SEC) || 240,
+    targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
   });
 
   const jobId = crypto.randomUUID();
@@ -114,8 +114,8 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     title: content.title,
     subtitle: content.subtitle,
     brand: env.BRAND_NAME,
-    startFen: content.startFen,
-    moves: content.moves,
+    startFen: null,
+    moves: [],
     segments,
     outputPrefix: `videos/${jobId}`,
     width: Number(env.VIDEO_WIDTH) || 1920,
