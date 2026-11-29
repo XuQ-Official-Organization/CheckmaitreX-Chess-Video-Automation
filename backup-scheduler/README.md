@@ -10,7 +10,7 @@ This is a separate Cloudflare Worker project. It does not replace or modify the 
 - Waits at least 20 minutes after the expected GitHub schedule.
 - Looks for a matching GitHub Actions run with event `schedule` on the configured branch.
 - If no primary scheduled run exists, dispatches the existing `render.yml` workflow with the matching slot input.
-- Uses a separate SQLite-backed Durable Object as a persistent per-date/per-slot dispatch guard.
+- Uses one separate SQLite-backed Durable Object per date/slot as a persistent dispatch guard.
 - Re-checks GitHub immediately before dispatch and records whether the primary run was seen or the backup was dispatched.
 
 It does not call the Cloudflare video Worker directly, render videos, publish content, change OAuth,
@@ -34,6 +34,10 @@ GitHub scheduled events can be delayed. The 20-minute grace period and second ru
 check reduce the chance of racing a late primary event, but no external monitor can prove that
 GitHub will never deliver a delayed event after the backup dispatch. The existing render Worker
 must continue to enforce its per-day/per-slot job and published-video checks.
+
+Before calling GitHub's dispatch endpoint, the monitor persists a `dispatching` marker. If the
+network response is ambiguous, it deliberately does not retry that slot automatically; inspect
+GitHub Actions first so an accepted dispatch is not repeated.
 
 ## Manila schedule mapping
 
