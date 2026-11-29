@@ -299,7 +299,9 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     }
 
     return {
-      access_token: accessToken,
+      // Use the newly issued credential for this publishing request. The
+      // previous accessToken may already be expired at this point.
+      access_token: refreshed.access_token,
       external_id: latest.external_id,
       extra: JSON.parse(latest.extra ?? "{}"),
     };
