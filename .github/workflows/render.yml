@@ -77,6 +77,25 @@ jobs:
           jq -r '.jobId' job.json > job_id
           jq '{title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
 
+      - name: Refresh connected platform tokens
+        if: success()
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS "$WORKER_URL/api/accounts" \
+            -H "x-api-token: $API_TOKEN" -o /tmp/platform-account-health.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          accounts = json.loads(Path("/tmp/platform-account-health.json").read_text())
+          for platform, account in accounts.items():
+              status = "refresh_error" if account.get("refresh_error") else "ready"
+              print(f"{platform}: {status}")
+          PY
+          rm -f /tmp/platform-account-health.json
+
       - name: Render
         if: steps.job.outputs.skip == ''
         run: python render/render.py payload.json result.json
