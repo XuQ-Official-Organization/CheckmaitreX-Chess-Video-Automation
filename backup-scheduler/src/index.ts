@@ -261,12 +261,12 @@ async function monitorSchedules(env: Env): Promise<void> {
 export class DispatchGuard extends DurableObject<Env> {
   async claim(): Promise<{ claimed: boolean; nonce?: string }> {
     const now = Date.now();
-    return this.ctx.storage.transaction(async () => {
-      const record = await this.ctx.storage.get<GuardRecord>("record");
+    return this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
       if (record && record.expiresAt > now) return { claimed: false };
 
       const nonce = crypto.randomUUID();
-      await this.ctx.storage.put<GuardRecord>("record", {
+      await txn.put<GuardRecord>("record", {
         status: "reserved",
         nonce,
         expiresAt: now + CLAIM_TTL_MS,
@@ -281,11 +281,11 @@ export class DispatchGuard extends DurableObject<Env> {
     status: "primary_seen" | "dispatching" | "dispatched",
   ): Promise<boolean> {
     const now = Date.now();
-    const finished = await this.ctx.storage.transaction(async () => {
-      const record = await this.ctx.storage.get<GuardRecord>("record");
+    const finished = await this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
       if (!record || record.nonce !== nonce) return false;
 
-      await this.ctx.storage.put<GuardRecord>("record", {
+      await txn.put<GuardRecord>("record", {
         ...record,
         status,
         expiresAt: now + 45 * 24 * 60 * 60 * 1000,
@@ -301,15 +301,16 @@ export class DispatchGuard extends DurableObject<Env> {
   }
 
   async release(nonce: string): Promise<boolean> {
-    return this.ctx.storage.transaction(async () => {
-      const record = await this.ctx.storage.get<GuardRecord>("record");
+    return this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
       if (!record || record.nonce !== nonce) return false;
-      await this.ctx.storage.delete("record");
+      await txn.delete("record");
       return true;
     });
   }
 
   async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
 }
