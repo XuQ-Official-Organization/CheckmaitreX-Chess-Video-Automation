@@ -267,12 +267,12 @@ async function monitorSchedules(env: Env): Promise<void> {
 export class DispatchGuard extends DurableObject<Env> {
   async claim(): Promise<{ claimed: boolean; nonce?: string }> {
     const now = Date.now();
-    return this.ctx.storage.transaction(async (txn) => {
-      const record = await txn.get<GuardRecord>("record");
+    return this.ctx.storage.transaction(async () => {
+      const record = await this.ctx.storage.get<GuardRecord>("record");
       if (record && record.expiresAt > now) return { claimed: false };
 
       const nonce = crypto.randomUUID();
-      await txn.put<GuardRecord>("record", {
+      await this.ctx.storage.put<GuardRecord>("record", {
         status: "reserved",
         nonce,
         expiresAt: now + CLAIM_TTL_MS,
@@ -287,28 +287,36 @@ export class DispatchGuard extends DurableObject<Env> {
     status: "primary_seen" | "dispatching" | "dispatched",
   ): Promise<boolean> {
     const now = Date.now();
-    return this.ctx.storage.transaction(async (txn) => {
-      const record = await txn.get<GuardRecord>("record");
+    const finished = await this.ctx.storage.transaction(async () => {
+      const record = await this.ctx.storage.get<GuardRecord>("record");
       if (!record || record.nonce !== nonce) return false;
 
-      await txn.put<GuardRecord>("record", {
+      await this.ctx.storage.put<GuardRecord>("record", {
         ...record,
         status,
-        // Keep one compact idempotency marker per slot for 45 days.
         expiresAt: now + 45 * 24 * 60 * 60 * 1000,
         updatedAt: new Date(now).toISOString(),
       });
       return true;
     });
+
+    if (finished) {
+      await this.ctx.storage.setAlarm(now + 45 * 24 * 60 * 60 * 1000);
+    }
+    return finished;
   }
 
   async release(nonce: string): Promise<boolean> {
-    return this.ctx.storage.transaction(async (txn) => {
-      const record = await txn.get<GuardRecord>("record");
+    return this.ctx.storage.transaction(async () => {
+      const record = await this.ctx.storage.get<GuardRecord>("record");
       if (!record || record.nonce !== nonce) return false;
-      await txn.delete("record");
+      await this.ctx.storage.delete("record");
       return true;
     });
+  }
+
+  async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
   }
 }
 
