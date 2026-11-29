@@ -52,11 +52,18 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
-    .first<{ id: string; payload: string; status: string }>();
+    .first<{ id: string; payload: string; status: string; updated_at: string }>();
 
   if (existing) {
     if (existing.status === "pending") {
-      return { status: "already_rendering", jobId: existing.id };
+      const lastUpdated = Date.parse(existing.updated_at);
+      const ageMs = Date.now() - lastUpdated;
+      // The renderer has a 60-minute timeout. Treat a pending job as active
+      // for 75 minutes, then recover it if the runner disappeared without
+      // reporting a failure (for example, a cancelled Actions run).
+      if (Number.isFinite(lastUpdated) && ageMs < 75 * 60 * 1000) {
+        return { status: "already_rendering", jobId: existing.id };
+      }
     }
 
     // Reuse the original generated content and embedded narration audio. This
