@@ -64,7 +64,9 @@ export async function renderConnectPage(
         ? `<span class="badge off">reauthorization required</span>`
         : tokenStatus === "refresh_error"
           ? `<span class="badge off">refresh issue</span>`
-          : `<span class="badge on">connected</span>`
+          : tokenStatus === "check_required"
+            ? `<span class="badge off">connection check required</span>`
+            : `<span class="badge on">connected</span>`
       : `<span class="badge off">not connected</span>`;
 
     const lifecycle = platform.id === "facebook"
