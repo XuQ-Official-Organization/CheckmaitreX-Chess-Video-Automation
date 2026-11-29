@@ -2,6 +2,9 @@ name: Verify storyboard v2 pipeline
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/storyboard-v2
 
 permissions:
   contents: read
