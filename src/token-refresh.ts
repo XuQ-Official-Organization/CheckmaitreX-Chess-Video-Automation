@@ -91,7 +91,7 @@ async function refreshToken(
   return readTokenResponse(response, platform);
 }
 
-function needsReauthorization(error: unknown): boolean {
+export function needsReauthorization(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked/i.test(message);
 }
