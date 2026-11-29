@@ -416,7 +416,9 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
       throw new Error(`Facebook Page lookup failed (HTTP ${response.status}; code ${data.error?.code ?? "unknown"}).`);
     }
     const page = data.data?.[0];
-    if (!page) throw new Error("No Facebook Page was returned for this account.");
+    if (!page?.id || !page.name || !page.access_token) {
+      throw new Error("No usable Facebook Page token was returned for this account.");
+    }
 
     return {
       name: page.name,
@@ -429,10 +431,12 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   if (platform.id === "tiktok") {
     const response = await fetch(
       "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
-      { headers: auth },
+      { headers: { ...auth, accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
     );
+    if (!response.ok) throw new Error(`TikTok identity lookup failed (HTTP ${response.status}).`);
     const data = (await response.json()) as {
       data?: { user?: { open_id?: string; display_name?: string; username?: string } };
+      error?: { code?: string };
     };
 
     const user = data.data?.user;
@@ -444,7 +448,11 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   }
 
   if (platform.id === "x") {
-    const response = await fetch("https://api.x.com/2/users/me", { headers: auth });
+    const response = await fetch("https://api.x.com/2/users/me", {
+      headers: { ...auth, accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`X identity lookup failed (HTTP ${response.status}).`);
     const data = (await response.json()) as { data?: { id?: string; username?: string } };
 
     return {
@@ -456,8 +464,9 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
 
   const response = await fetch(
     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
-    { headers: auth },
+    { headers: { ...auth, accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
   );
+  if (!response.ok) throw new Error(`YouTube channel lookup failed (HTTP ${response.status}).`);
   const data = (await response.json()) as {
     items?: Array<{ id: string; snippet?: { title?: string } }>;
   };
