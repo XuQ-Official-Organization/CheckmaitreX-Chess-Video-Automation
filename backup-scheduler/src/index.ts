@@ -223,6 +223,7 @@ async function monitorSchedules(env: Env): Promise<void> {
     const claim = await guardRequest(env, "claim", candidate.key);
     if (!claim.claimed || !claim.nonce) continue;
 
+    let dispatchIntentSaved = false;
     try {
       if (await hasPrimaryScheduledRun(env, candidate.targetUtcMs, now)) {
         await guardRequest(env, "primary_seen", candidate.key, claim.nonce);
@@ -239,15 +240,18 @@ async function monitorSchedules(env: Env): Promise<void> {
 
       // Persist the intent before the network request. If the request times out
       // after GitHub accepted it, we must not blindly dispatch the same slot again.
-      await guardRequest(env, "dispatching", candidate.key, claim.nonce);
+      const intent = await guardRequest(env, "dispatching", candidate.key, claim.nonce);
+      if (!intent.claimed) {
+        throw new Error("Could not persist dispatch intent; refusing to dispatch.");
+      }
+      dispatchIntentSaved = true;
       await dispatchSlot(env, candidate.slot);
       await guardRequest(env, "dispatched", candidate.key, claim.nonce);
       console.log("backup_dispatched", candidate.key);
     } catch (error) {
       // Only failures before dispatch intent may be retried automatically.
-      const guard = await guardRequest(env, "claim", candidate.key).catch(() => ({ claimed: false }));
-      if (guard.claimed) {
-        await guardRequest(env, "release", candidate.key, guard.nonce).catch(() => undefined);
+      if (!dispatchIntentSaved) {
+        await guardRequest(env, "release", candidate.key, claim.nonce).catch(() => undefined);
       }
       console.error(
         "backup_dispatch_check_failed",
