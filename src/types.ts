@@ -50,7 +50,7 @@ export interface RenderPayload {
   brand: string;
   startFen: string | null;
   moves: string[];
-  segments: RenderSegment[];
+  cast: StoryCharacter[];\n  segments: RenderSegment[];
   outputPrefix: string;
   width: number;
   height: number;
