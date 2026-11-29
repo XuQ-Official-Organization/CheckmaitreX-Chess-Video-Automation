@@ -145,26 +145,24 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Missing parameters", "<p>The callback had no code or state.</p>");
   }
 
+  // Consume OAuth state atomically so simultaneous callbacks cannot reuse it.
   const stored = await env.DB.prepare(
-    "SELECT platform, code_verifier, created_at FROM oauth_states WHERE state = ?",
+    "DELETE FROM oauth_states WHERE state = ? AND platform = ? RETURNING platform, code_verifier, created_at",
   )
-    .bind(state)
+    .bind(state, platform.id)
     .first<{ platform: string; code_verifier: string | null; created_at: string }>();
 
-  if (!stored || stored.platform !== platform.id) {
+  if (!stored) {
     return page(
       "Invalid state",
-      "<p>This authorization link is invalid. Start again from the connect page.</p>",
+      "<p>This authorization link is invalid or has already been used. Start again from the connect page.</p>",
     );
   }
 
   const stateAgeMs = Date.now() - Date.parse(stored.created_at);
   if (!Number.isFinite(stateAgeMs) || stateAgeMs < 0 || stateAgeMs > 10 * 60 * 1000) {
-    await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
     return page("Authorization expired", "<p>The connection request expired. Start again from the connect page.</p>");
   }
-
-  await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
 
   const clientId = envValue(env, platform.clientIdEnv);
   const clientSecret = envValue(env, platform.clientSecretEnv);
@@ -316,9 +314,18 @@ async function exchangeCode(
     // Meta's authorization-code exchange for Facebook Login for Business uses GET.
     const endpoint = new URL(platform.tokenUrl);
     for (const [key, value] of form.entries()) endpoint.searchParams.set(key, value);
-    response = await fetch(endpoint.toString(), { method: "GET", headers: { accept: "application/json" } });
+    response = await fetch(endpoint.toString(), {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
   } else {
-    response = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
+    response = await fetch(platform.tokenUrl, {
+      method: "POST",
+      headers,
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
   }
   const text = await response.text();
 
@@ -326,18 +333,15 @@ async function exchangeCode(
   try {
     data = JSON.parse(text) as Record<string, unknown>;
   } catch {
-    throw new Error(`token endpoint returned non-JSON: ${text.slice(0, 200)}`);
+    throw new Error(`${platform.label} token endpoint returned a non-JSON response (HTTP ${response.status}).`);
   }
 
   const accessToken = data.access_token;
 
   if (!response.ok || typeof accessToken !== "string") {
-    const message =
-      (data.error_description as string | undefined) ??
-      (data.error as string | undefined) ??
-      (data.message as string | undefined) ??
-      text;
-    throw new Error(`${platform.label} rejected the code: ${String(message).slice(0, 300)}`);
+    const rawCode = typeof data.error === "string" ? data.error : "token_exchange_failed";
+    const safeCode = rawCode.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80) || "token_exchange_failed";
+    throw new Error(`${platform.label} rejected the authorization code (HTTP ${response.status}; ${safeCode}).`);
   }
 
   return {
@@ -397,14 +401,22 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
 
   if (platform.id === "facebook") {
     const response = await fetch(
-      `https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
+      "https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token",
+      {
+        headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+        signal: AbortSignal.timeout(20_000),
+      },
     );
-    const data = (await response.json()) as {
+    const data = (await response.json().catch(() => ({}))) as {
       data?: Array<{ id: string; name: string; access_token: string }>;
+      error?: { code?: number };
     };
 
+    if (!response.ok) {
+      throw new Error(`Facebook Page lookup failed (HTTP ${response.status}; code ${data.error?.code ?? "unknown"}).`);
+    }
     const page = data.data?.[0];
-    if (!page) throw new Error("no Facebook Page found for this account");
+    if (!page) throw new Error("No Facebook Page was returned for this account.");
 
     return {
       name: page.name,
