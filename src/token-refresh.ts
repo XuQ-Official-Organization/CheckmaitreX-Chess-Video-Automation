@@ -158,7 +158,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     return {
       access_token: accessToken,
       external_id: row.external_id,
-      extra: row.extra ? JSON.parse(row.extra) : {},
+      extra: JSON.parse(row.extra ?? "{}"),
     };
   }
 
@@ -188,7 +188,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     return {
       access_token: accessToken,
       external_id: row.external_id,
-      extra: row.extra ? JSON.parse(row.extra) : {},
+      extra: JSON.parse(row.extra ?? "{}"),
     };
   }
 
@@ -210,7 +210,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
       return {
         access_token: latestToken,
         external_id: latest.external_id,
-        extra: latest.extra ? JSON.parse(latest.extra) : {},
+        extra: JSON.parse(latest.extra ?? "{}"),
       };
     }
     throw new Error("Token refresh is already in progress; retry this account shortly.");
@@ -232,7 +232,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
       return {
         access_token: latestToken,
         external_id: latest.external_id,
-        extra: latest.extra ? JSON.parse(latest.extra) : {},
+        extra: JSON.parse(latest.extra ?? "{}"),
       };
     }
 
@@ -286,7 +286,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     return {
       access_token: accessToken,
       external_id: latest.external_id,
-      extra: latest.extra ? JSON.parse(latest.extra) : {},
+      extra: JSON.parse(latest.extra ?? "{}"),
     };
   } finally {
     await releaseRefreshLock(env, row.platform, lockId);
@@ -295,7 +295,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   return {
     access_token: accessToken,
     external_id: row.external_id,
-    extra: row.extra ? JSON.parse(row.extra) : {},
+    extra: JSON.parse(row.extra ?? "{}"),
   };
 }
 
