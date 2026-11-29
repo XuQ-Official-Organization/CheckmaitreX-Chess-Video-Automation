@@ -28,7 +28,7 @@ export interface StoryCharacter {
 }
 
 export interface StageActor {
-  id?: string;
+  id: string;
   x: number;
   pose: "stand" | "sit" | "lean" | "slump" | "cheer";
   arms: "down" | "reach" | "up" | "crossed" | "chin" | "point";
