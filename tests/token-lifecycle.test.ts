@@ -1,4 +1,4 @@
-import { acquireRefreshLock, needsReauthorization, releaseRefreshLock } from "../src/token-refresh.js";
+import { acquireRefreshLock, needsReauthorization, readTokenResponse, releaseRefreshLock } from "../src/token-refresh.js";
 import type { Env } from "../src/types.js";
 
 function assert(actual: boolean, expected: boolean, label: string): void {
@@ -34,6 +34,31 @@ assert(
 );
 
 console.log("Token lifecycle classification tests passed.");
+
+async function verifyTikTokRefreshRotation(): Promise<void> {
+  const rotated = await readTokenResponse(
+    new Response(JSON.stringify({
+      access_token: "new-access-token",
+      refresh_token: "new-refresh-token",
+      expires_in: 7200,
+      refresh_expires_in: 15_552_000,
+    }), { status: 200 }),
+    "tiktok",
+  );
+  assert(rotated.refresh_token === "new-refresh-token", true, "TikTok rotated refresh token must be returned");
+  assert(rotated.refresh_expires_in === 15_552_000, true, "TikTok refresh expiry must be preserved");
+
+  let rejected = false;
+  try {
+    await readTokenResponse(
+      new Response(JSON.stringify({ access_token: "new-access-token", expires_in: 7200 }), { status: 200 }),
+      "tiktok",
+    );
+  } catch {
+    rejected = true;
+  }
+  assert(rejected, true, "TikTok refresh without rotation metadata must fail closed");
+}
 
 class RefreshLockDatabase {
   lockId: string | null = null;
@@ -83,8 +108,8 @@ async function verifyRefreshLockConcurrency(): Promise<void> {
   assert(Boolean(nextOwner), true, "A released refresh lease can be acquired again");
 }
 
-verifyRefreshLockConcurrency().then(() => {
-  console.log("Token lifecycle and refresh-lock tests passed.");
+verifyTikTokRefreshRotation().then(verifyRefreshLockConcurrency).then(() => {
+  console.log("Token lifecycle, TikTok rotation, and refresh-lock tests passed.");
 }).catch((error) => {
   console.error(error);
   throw error;
