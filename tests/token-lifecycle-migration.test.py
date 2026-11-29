@@ -38,4 +38,23 @@ existing = connection.execute(
 if existing != ("Existing Channel", "encrypted-access", "check_required"):
     raise SystemExit(f"Existing account was not preserved with safe initial status: {existing!r}")
 
-print("Token lifecycle migration test passed.")
+connection.execute(
+    "INSERT INTO oauth_states (state, platform, code_verifier, created_at) VALUES (?, ?, ?, ?)",
+    ("single-use-state", "youtube", "verifier", "2026-11-29T00:00:00.000Z"),
+)
+consumed = connection.execute(
+    """DELETE FROM oauth_states
+       WHERE state = ? AND platform = ?
+       RETURNING platform, code_verifier, created_at""",
+    ("single-use-state", "youtube"),
+).fetchone()
+replay = connection.execute(
+    """DELETE FROM oauth_states
+       WHERE state = ? AND platform = ?
+       RETURNING platform, code_verifier, created_at""",
+    ("single-use-state", "youtube"),
+).fetchone()
+if consumed is None or replay is not None:
+    raise SystemExit("OAuth state was not consumed exactly once")
+
+print("Token lifecycle migration and one-time OAuth state tests passed.")
