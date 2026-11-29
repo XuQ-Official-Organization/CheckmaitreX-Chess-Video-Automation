@@ -22,7 +22,7 @@ write to the existing D1 database, or access existing Worker secrets.
 2. Grant only **Actions: Read and write** and repository **Metadata: Read**.
 3. Add the token as the Cloudflare Worker secret named `GITHUB_TOKEN`.
 4. Deploy this Worker as a separate service named `chess-video-backup-scheduler`.
-5. Confirm its Cron Trigger is `*/5 * * * *` and its Durable Object migration `v1` is applied.
+5. Confirm its Cron Trigger is `*/5 * * * *` and the `DispatchGuard` SQLite Durable Object class is provisioned.
 6. Confirm the first scheduled check in logs before relying on it.
 
 The Worker is intentionally not deployed by this repository change. Production credentials,
