@@ -98,7 +98,7 @@ export function needsReauthorization(error: unknown): boolean {
 
 const REFRESH_LOCK_SECONDS = 45;
 
-async function acquireRefreshLock(env: Env, platform: string): Promise<string | null> {
+export async function acquireRefreshLock(env: Env, platform: string): Promise<string | null> {
   const lockId = crypto.randomUUID();
   const now = new Date().toISOString();
   const until = new Date(Date.now() + REFRESH_LOCK_SECONDS * 1000).toISOString();
@@ -113,7 +113,7 @@ async function acquireRefreshLock(env: Env, platform: string): Promise<string | 
   return result.meta.changes === 1 ? lockId : null;
 }
 
-async function releaseRefreshLock(env: Env, platform: string, lockId: string): Promise<void> {
+export async function releaseRefreshLock(env: Env, platform: string, lockId: string): Promise<void> {
   await env.DB.prepare(
     `UPDATE social_accounts
      SET refresh_lock_id = NULL, refresh_lock_until = NULL
