@@ -119,6 +119,52 @@ class RefreshFlowDatabase {
   }
 }
 
+class ConnectionStatusDatabase {
+  status = "";
+  lastError: string | null = null;
+
+  prepare(sql: string) {
+    return {
+      bind: (...values: unknown[]) => ({
+        run: async () => {
+          if (sql.includes("token_status = 'reauthorization_required'")) {
+            this.status = "reauthorization_required";
+            this.lastError = String(values[0]);
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes("token_status = 'connected'")) {
+            this.status = "connected";
+            this.lastError = null;
+            return { meta: { changes: 1 } };
+          }
+          throw new Error("Unexpected connection-status update");
+        },
+      }),
+    };
+  }
+}
+
+async function verifyValidAccessTokenSurvivesExpiredRefreshToken(): Promise<void> {
+  const passphrase = "test-only-passphrase";
+  const accessToken = "still-valid-access-token";
+  const row = {
+    platform: "youtube",
+    account_name: "Test channel",
+    external_id: "channel-1",
+    access_token: await encryptToken(passphrase, accessToken),
+    refresh_token: await encryptToken(passphrase, "expired-refresh-token"),
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    refresh_expires_at: new Date(Date.now() - 60_000).toISOString(),
+    extra: "{}",
+  };
+  const db = new ConnectionStatusDatabase();
+  const env = { DB: db, TOKEN_ENCRYPTION_KEY: passphrase } as unknown as Env;
+  const account = await accountForPublishing(env, row as never);
+  assert(account.access_token === accessToken, true, "A valid access token remains usable after refresh-token expiry");
+  assert(db.status === "reauthorization_required", true, "Expired refresh token must be visible in connection status");
+  assert(Boolean(db.lastError), true, "Refresh-token expiry warning must be retained for the account owner");
+}
+
 async function verifyPublishingReceivesNewlyRefreshedToken(): Promise<void> {
   const passphrase = "test-only-passphrase";
   const row = {
@@ -210,8 +256,8 @@ async function verifyRefreshLockConcurrency(): Promise<void> {
   assert(Boolean(nextOwner), true, "A released refresh lease can be acquired again");
 }
 
-verifyTikTokRefreshRotation().then(verifyPublishingReceivesNewlyRefreshedToken).then(verifyRefreshLockConcurrency).then(() => {
-  console.log("Token lifecycle, refreshed publishing credential, TikTok rotation, and refresh-lock tests passed.");
+verifyTikTokRefreshRotation().then(verifyValidAccessTokenSurvivesExpiredRefreshToken).then(verifyPublishingReceivesNewlyRefreshedToken).then(verifyRefreshLockConcurrency).then(() => {
+  console.log("Token lifecycle, refresh-expiry grace, refreshed publishing credential, TikTok rotation, and refresh-lock tests passed.");
 }).catch((error) => {
   console.error(error);
   throw error;
