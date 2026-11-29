@@ -8,9 +8,10 @@ on:
         required: true
         type: choice
         options:
+          - restore/pre-quality-request-c862422
           - restore/original-pre-improvement
           - quality/reliable-ai-audio
-        default: restore/original-pre-improvement
+        default: restore/pre-quality-request-c862422
 
 permissions:
   contents: read
