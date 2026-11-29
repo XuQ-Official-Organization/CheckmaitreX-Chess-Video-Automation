@@ -170,7 +170,7 @@ function validatePlan(raw: RawPlan, targetSeconds: number): string | null {
     for (const actor of rec.actors) {
       if (!actor || typeof actor !== "object") return `segment ${i + 1} contains an invalid actor`;
       const a = actor as Record<string, unknown>;
-      if (typeof a.id !== "string" || !ids.has(a.id.toLowerCase())) return `segment ${i + 1} references an unknown character`;
+      if (typeof a.id !== "string" || !ids.has(a.id)) return `segment ${i + 1} references an unknown character`;
       const x = Number(a.x);
       if (!Number.isFinite(x) || x < 0.1 || x > 0.9) return `segment ${i + 1} has invalid actor placement`;
       if (!(POSES as readonly string[]).includes(String(a.pose))) return `segment ${i + 1} has invalid actor pose`;
@@ -229,7 +229,7 @@ Rules:
 }
 
 const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;props:string[]}>= [
-{text:"In a crowded hall in 1851, a young man sat down at a chessboard with nothing to lose.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board","crowd"]},
+{text:"In a crowded hall, two players take their places at a chessboard.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board","crowd"]},
 {text:"Nobody in the room knew his name. Nobody expected him to last an hour.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["crowd"]},
 {text:"His opponent was famous, feared, and completely certain of the result.",actors:[{x:0.6,pose:"stand",arms:"crossed",motion:"still",face:"left"}],props:["crowd"]},
 {text:"The first moves were ordinary. Quiet. Almost disappointing to the crowd.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board"]},
@@ -244,12 +244,12 @@ const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;prop
 {text:"By the end, the famous man was staring at a board he no longer understood.",actors:[{x:0.7,pose:"slump",arms:"chin",motion:"still",face:"left"}],props:["table","board"]},
 {text:"He offered his hand before the final move was even played.",actors:[{x:0.35,pose:"stand",arms:"reach",motion:"still",face:"right"},{x:0.65,pose:"stand",arms:"reach",motion:"still",face:"left"}],props:[]},
 {text:"The young man stood, bowed, and walked out before anyone could ask his name.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"walk",face:"right"}],props:["crowd"]},
-{text:"For years afterward, people argued about who he was. Nobody ever proved it.",actors:[{x:0.5,pose:"stand",arms:"crossed",motion:"still",face:"right"}],props:["bubble"]},
+{text:"The encounter becomes a reminder that every game contains choices neither player can fully predict.",actors:[{x:0.5,pose:"stand",arms:"crossed",motion:"still",face:"right"}],props:["bubble"]},
 ];
 
 function fallbackContent(attempts: number):GeneratedContent {
   const cast:StoryCharacter[]=[{id:"hero",color:"#f6821f",height:1},{id:"rival",color:"#4a9eda",height:1.05}];
-  return {title:"The man who walked out",subtitle:"A chess story with no name attached",
+  return {title:"A fictional chess encounter",subtitle:"Fallback narration because AI story generation failed",
     topicKey:"the-man-who-walked-out",cast,
     segments:FALLBACK_STORY.map((s,i)=>({moveIndex:0,text:s.text,
       actors:s.actors.map((a,j)=>({...a,id:j===0?"hero":"rival"})),
