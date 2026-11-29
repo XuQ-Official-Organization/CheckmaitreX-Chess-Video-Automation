@@ -96,6 +96,14 @@ function needsReauthorization(error: unknown): boolean {
   return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked/i.test(message);
 }
 
+async function markConnectionHealthy(env: Env, platform: string): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE social_accounts SET token_status = 'connected', last_error = NULL WHERE platform = ?",
+  )
+    .bind(platform)
+    .run();
+}
+
 async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
   let accessToken = await decryptToken(passphrase, row.access_token);
@@ -111,6 +119,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   }
 
   if (!row.expires_at) {
+    await markConnectionHealthy(env, row.platform);
     return {
       access_token: accessToken,
       external_id: row.external_id,
@@ -134,6 +143,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
 
   // Refresh five minutes early to avoid expiry during a long video upload.
   if (Date.now() < expiresAt - 5 * 60 * 1000) {
+    await markConnectionHealthy(env, row.platform);
     return {
       access_token: accessToken,
       external_id: row.external_id,
