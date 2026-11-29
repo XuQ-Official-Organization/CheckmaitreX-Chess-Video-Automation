@@ -1,4 +1,4 @@
-export type PlatformId = "facebook" | "tiktok" | "x" | "youtube";
+export type PlatformId = "facebook" | "instagram" | "tiktok" | "x" | "youtube";
 
 export interface PlatformMeta {
   id: PlatformId;
@@ -32,6 +32,23 @@ export const PLATFORMS: PlatformMeta[] = [
     clientSecretEnv: "META_APP_SECRET",
     configId: "1143637301779565",
     notes: "Uses Facebook Login for Business with a system-user access-token configuration. Needs a Page, not a personal profile.",
+  },
+  {
+    id: "instagram",
+    label: "Instagram Reels",
+    variant: "vertical",
+    scopes: [
+      "instagram_basic",
+      "instagram_content_publish",
+      "pages_show_list",
+      "pages_read_engagement",
+    ],
+    authorizeUrl: "https://www.facebook.com/v27.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v27.0/oauth/access_token",
+    clientIdEnv: "META_APP_ID",
+    clientSecretEnv: "META_APP_SECRET",
+    configId: "1143637301779565",
+    notes: "Uses Facebook Login for Business and direct resumable video upload; the Business Login configuration must include Instagram publishing permissions.",
   },
   {
     id: "tiktok",
@@ -74,7 +91,7 @@ export const PLATFORMS: PlatformMeta[] = [
 ];
 
 export function formatOAuthScopes(platform: PlatformMeta): string {
-  return platform.id === "facebook" || platform.id === "tiktok"
+  return platform.id === "facebook" || platform.id === "instagram" || platform.id === "tiktok"
     ? platform.scopes.join(",")
     : platform.scopes.join(" ");
 }
