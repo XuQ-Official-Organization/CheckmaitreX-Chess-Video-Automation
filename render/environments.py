@@ -71,8 +71,8 @@ def draw_environment(name,draw,t,W,H): ENVIRONMENTS.get(name,env_void)(draw,t,W,
 
 SHOT_SCALE={"wide":1.0,"two":1.30,"medium":1.45,"group":1.15,"close":2.10}
 def camera_box(shot,focus,t,W,H):
-    scale=SHOT_SCALE.get(shot,1.0)*(1.0+.06*t)
+    scale=SHOT_SCALE.get(shot,1.0)*(1.0+.08*t)
     vw,vh=W/scale,H/scale
-    cx=W*min(.85,max(.15,float(focus))); cy=H*.55
+    cx=W*min(.88,max(.12,float(focus)+(t-.5)*.035)); cy=H*(.55+.012*math.sin(t*math.pi*2))
     x0=max(0.0,min(W-vw,cx-vw/2)); y0=max(0.0,min(H-vh,cy-vh/2))
     return (int(x0),int(y0),int(x0+vw),int(y0+vh))

@@ -1,5 +1,7 @@
 """Composable stickman stage with reusable character identities."""
 import math
+from functools import lru_cache
+from PIL import ImageFont
 
 FG=(230,232,235); DIM=(120,132,145); ACCENT=(246,130,31)
 FLOOR=(34,39,46); WOOD=(58,44,34); LIGHT_SQ=(240,217,181); DARK_SQ=(181,136,99)
@@ -24,6 +26,20 @@ def draw_stick(draw,cx,cy,scale,pose,color=FG):
     draw.line([(cx,cy),shoulder],fill=color,width=w)
     r=scale*0.30; head=(shoulder[0],shoulder[1]-r*1.15)
     draw.ellipse([head[0]-r,head[1]-r,head[0]+r,head[1]+r],outline=color,width=w)
+    eye_x=head[0]+r*.30*(1 if pose.get("face","right")=="right" else -1)
+    eye_y=head[1]-r*.08
+    dot=max(2,int(r*.13))
+    if pose.get("blink"):
+        draw.line([(eye_x-dot,eye_y),(eye_x+dot,eye_y)],fill=color,width=max(2,int(r*.10)))
+    else:
+        draw.ellipse([eye_x-dot,eye_y-dot,eye_x+dot,eye_y+dot],fill=color)
+    mouth_y=head[1]+r*.38
+    if pose.get("expression")=="smile":
+        draw.arc([head[0]-r*.35,mouth_y-r*.15,head[0]+r*.35,mouth_y+r*.35],start=5,end=175,fill=color,width=max(2,w//2))
+    elif pose.get("expression")=="concern":
+        draw.arc([head[0]-r*.30,mouth_y-r*.05,head[0]+r*.30,mouth_y+r*.28],start=190,end=350,fill=color,width=max(2,w//2))
+    else:
+        draw.line([(head[0]-r*.22,mouth_y),(head[0]+r*.22,mouth_y)],fill=color,width=max(2,w//2))
     arm=scale*0.85
     limb(draw,*shoulder,arm,pose.get("arm_l",22),color,w)
     limb(draw,*shoulder,arm,pose.get("arm_r",-22),color,w)
@@ -56,23 +72,57 @@ def draw_actor(draw,actor,identity,t,W,H,ground):
     dx,dy=motion_offset(motion,t,scale); x+=dx; y+=dy
     stride=0.0
     if motion=="walk":
-        x=W*(0.12+0.76*t); stride=26*math.sin(t*math.pi*12)
+        direction=1 if face=="right" else -1
+        x=W*(0.12+0.76*t if direction==1 else 0.88-0.76*t)
+        stride=26*math.sin(t*math.pi*12)*direction
         y-=abs(math.sin(t*math.pi*12))*scale*0.06
     lean=pose["lean"]*(-1 if face=="left" else 1)
+    if motion in ("bob","sway"): lean += math.sin(t*math.pi*2)*2.5
     leg=pose["leg"]; arm_l,arm_r=arm_angles(actor.get("arms","down"),face)
+    gesture=math.sin(t*math.pi*2)*7 if actor.get("arms") in ("reach","up","point") else 0
+    arm_l += gesture; arm_r -= gesture
+    shadow_w=scale*.75
+    draw.ellipse([x-shadow_w,ground-scale*.035,x+shadow_w,ground+scale*.12],fill=(15,17,21))
+    expression="smile" if actor.get("pose")=="cheer" else "concern" if actor.get("pose")=="slump" else "neutral"
+    blink=(.42 <= t <= .46) or (.86 <= t <= .90)
     draw_stick(draw,x,y,scale,{"lean":lean,"arm_l":arm_l,"arm_r":arm_r,
-        "leg_l":leg+stride,"leg_r":-leg-stride},hex_color(identity.get("color")))
+        "leg_l":leg+stride,"leg_r":-leg-stride,"face":face,"expression":expression,"blink":blink},hex_color(identity.get("color")))
 
-def draw_prop(draw,name,t,W,H,ground):
+@lru_cache(maxsize=8)
+def piece_font(size):
+    return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",size)
+
+def draw_prop(draw,name,t,W,H,ground,fen=None):
     if name=="table":
-        w,h=W*0.28,H*0.028
+        w,h=W*0.38,H*0.035
         draw.rectangle([W/2-w/2,ground-h,W/2+w/2,ground],fill=WOOD)
     elif name=="board":
-        size=H*0.11; x0,y0=W/2-size/2,ground-size-H*0.03
+        size=H*(0.32 if W>H else 0.20); x0,y0=W/2-size/2,ground-size-H*0.04
         draw.rectangle([x0,y0,x0+size,y0+size],fill=LIGHT_SQ); cell=size/8
         for row in range(8):
             for col in range(8):
-                if (row+col)%2: draw.rectangle([x0+col*cell,y0+row*cell,x0+(col+1)*cell,y0+(row+1)*cell],fill=DARK_SQ)
+                if (row+col)%2==0: draw.rectangle([x0+col*cell,y0+row*cell,x0+(col+1)*cell,y0+(row+1)*cell],fill=DARK_SQ)
+        if isinstance(fen,str) and fen:
+            rows=fen.split()[0].split("/")
+            glyphs={"K":"♔","Q":"♕","R":"♖","B":"♗","N":"♘","P":"♙",
+                    "k":"♚","q":"♛","r":"♜","b":"♝","n":"♞","p":"♟"}
+            piece_face=piece_font(max(12,int(cell*.82)))
+            for row,rank in enumerate(rows[:8]):
+                col=0
+                for symbol in rank:
+                    if symbol.isdigit():
+                        col+=int(symbol)
+                        continue
+                    if symbol not in glyphs or col>=8:
+                        continue
+                    glyph=glyphs[symbol]
+                    box=draw.textbbox((0,0),glyph,font=piece_face,stroke_width=max(1,int(cell*.035)))
+                    gx=x0+col*cell+(cell-(box[2]-box[0]))/2-box[0]
+                    gy=y0+row*cell+(cell-(box[3]-box[1]))/2-box[1]
+                    white=symbol.isupper()
+                    draw.text((gx,gy),glyph,font=piece_face,fill=(250,248,240) if white else (35,38,43),
+                              stroke_width=max(1,int(cell*.035)),stroke_fill=(70,56,43) if white else (240,226,204))
+                    col+=1
     elif name=="clock":
         cx,cy,r=W*0.78,H*0.34,H*0.14
         draw.ellipse([cx-r,cy-r,cx+r,cy+r],outline=ACCENT,width=max(3,int(H*0.006)))
@@ -91,11 +141,11 @@ def draw_prop(draw,name,t,W,H,ground):
             draw.ellipse([cx-r,cy-r,cx+r,cy+r],outline=DIM,width=max(2,int(H*.004)))
             cy-=H*.055
 
-def draw_stage(draw,stage,t,W,H,cast=None):
+def draw_stage(draw,stage,t,W,H,cast=None,fen=None):
     cast=cast or {}
     ground=floor_line(draw,W,H,.80)
     for prop in (stage.get("props") or [])[:3]:
-        if prop in ("table","board","clock","crowd","bubble"): draw_prop(draw,prop,t,W,H,ground)
+        if prop in ("table","board","clock","crowd","bubble"): draw_prop(draw,prop,t,W,H,ground,fen)
     for actor in (stage.get("actors") or [])[:MAX_ACTORS]:
         if isinstance(actor,dict):
             actor_id=actor.get("id","narrator")
