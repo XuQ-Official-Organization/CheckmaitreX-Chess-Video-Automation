@@ -210,7 +210,7 @@ async function monitorSchedules(env: Env): Promise<void> {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is not configured");
 
   const now = new Date();
-  const graceMinutes = Math.max(15, Number(env.GRACE_MINUTES) || 20);
+  const graceMinutes = Math.max(15, Number(env.GRACE_MINUTES) || 45);
   const candidates = candidateSchedules(now, graceMinutes);
 
   for (const candidate of candidates) {
