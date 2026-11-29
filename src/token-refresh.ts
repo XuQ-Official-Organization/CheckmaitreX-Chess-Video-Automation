@@ -108,9 +108,26 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
   let accessToken = await decryptToken(passphrase, row.access_token);
 
-  // Meta Page tokens do not use the OAuth refresh-token grant. Their validity
-  // must be confirmed by the platform API; a missing expiry is not a guarantee.
+  // Meta Page tokens do not use the OAuth refresh-token grant. Validate the
+  // Page token with the Graph API instead of assuming that a missing expiry
+  // means the connection is permanent.
   if (row.platform === "facebook") {
+    const response = await fetch(
+      "https://graph.facebook.com/v27.0/me?fields=id,name",
+      { headers: { authorization: `Bearer ${accessToken}` } },
+    );
+    const body = await response.json().catch(() => ({})) as {
+      id?: string;
+      error?: { message?: string; code?: number; error_subcode?: number };
+    };
+    if (!response.ok || !body.id) {
+      const providerCode = body.error?.code;
+      if (providerCode === 190) {
+        throw new Error("Facebook Page token is invalid or expired; reauthorization is required.");
+      }
+      throw new Error(`Facebook Page token validation failed (HTTP ${response.status}).`);
+    }
+    await markConnectionHealthy(env, row.platform);
     return {
       access_token: accessToken,
       external_id: row.external_id,
@@ -118,13 +135,10 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     };
   }
 
+  // OAuth providers should return expires_in. Do not silently treat a missing
+  // expiry as an indefinitely valid access token.
   if (!row.expires_at) {
-    await markConnectionHealthy(env, row.platform);
-    return {
-      access_token: accessToken,
-      external_id: row.external_id,
-      extra: row.extra ? JSON.parse(row.extra) : {},
-    };
+    throw new Error("Access-token expiry is unknown; reconnect this account to restore managed renewal.");
   }
 
   const expiresAt = Date.parse(row.expires_at);
