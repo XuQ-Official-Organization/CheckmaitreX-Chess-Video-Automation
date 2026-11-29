@@ -1,0 +1,15 @@
+{
+  "name": "chess-video-backup-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check:config": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "4.20260702.1",
+    "typescript": "5.7.2",
+    "wrangler": "4.40.0"
+  }
+}

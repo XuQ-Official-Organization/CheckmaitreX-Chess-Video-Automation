@@ -1,0 +1,35 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "chess-video-backup-scheduler",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DISPATCH_GUARD",
+        "class_name": "DispatchGuard"
+      }
+    ]
+  },
+  "exports": {
+    "DispatchGuard": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "GITHUB_OWNER": "XuQ-Official-Organization",
+    "GITHUB_REPO": "CheckmaitreX-Chess-Video-Automation",
+    "GITHUB_BRANCH": "main",
+    "WORKFLOW_FILE": "render.yml",
+    "GRACE_MINUTES": "20"
+  }
+}
