@@ -121,6 +121,7 @@ jobs:
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
+          X_PUBLISH_ENABLED: ${{ vars.X_PUBLISH_ENABLED }}
         run: |
           set -euo pipefail
           if [ ! -f accounts.json ]; then
