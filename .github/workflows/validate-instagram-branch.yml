@@ -1,0 +1,55 @@
+name: Validate Instagram direct-upload branch
+
+on:
+  push:
+    branches:
+      - feat/instagram-direct-resumable-upload
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-instagram-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Static checks and unit tests (no deployment or publishing)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the tested branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: OAuth scope tests
+        run: npm run test:oauth-scopes
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r render/requirements.txt
+
+      - name: Python syntax check
+        run: python -m py_compile render/publish.py
+
+      - name: Confirm this workflow cannot deploy or publish
+        run: |
+          echo "Validation only: no Worker deployment, database writes, OAuth calls, or social publishing."
