@@ -42,7 +42,7 @@ const SLOTS: SlotSchedule[] = [
 ];
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
-const MAX_RECOVERY_AGE_MS = 3 * 60 * 60 * 1000;
+const MAX_RECOVERY_AGE_MS = 3.5 * 60 * 60 * 1000;
 const CLAIM_TTL_MS = 2 * 60 * 1000;
 
 function json(data: unknown, status = 200): Response {
@@ -104,7 +104,7 @@ function candidateSchedules(now: Date, graceMinutes: number) {
     ].join("-");
 
     for (const slot of SLOTS) {
-      if (date !== dates[0] && slot.slot !== 3) continue;
+      if (date !== dates[0] && slot.slot !== 2 && slot.slot !== 3) continue;
       const targetUtcMs = scheduledUtcMs(date, slot);
       const elapsedMs = now.getTime() - targetUtcMs;
       if (
@@ -248,6 +248,7 @@ async function monitorSchedules(env: Env): Promise<void> {
       await dispatchSlot(env, candidate.slot);
       await guardRequest(env, "dispatched", candidate.key, claim.nonce);
       console.log("backup_dispatched", candidate.key);
+      return; // Stagger missed slots instead of launching multiple renders at once.
     } catch (error) {
       // Only failures before dispatch intent may be retried automatically.
       if (!dispatchIntentSaved) {
@@ -258,6 +259,7 @@ async function monitorSchedules(env: Env): Promise<void> {
         candidate.key,
         error instanceof Error ? error.message : String(error),
       );
+      if (dispatchIntentSaved) return; // Dispatch outcome is ambiguous; stop and require audit.
     }
   }
 }
