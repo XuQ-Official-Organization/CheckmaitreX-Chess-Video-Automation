@@ -2,18 +2,20 @@ name: Render chess videos
 
 on:
   schedule:
-    - cron: "0 4 * * *"
-    - cron: "0 10 * * *"
-    - cron: "0 13 * * *"
+    - cron: "0 22 * * *"   # 6:00 AM Manila — history
+    - cron: "0 4 * * *"    # 12:00 PM Manila — legend
+    - cron: "0 13 * * *"  # 9:00 PM Manila — biography
+    - cron: "0 14 * * *"  # 10:00 PM Manila — fiction
   workflow_dispatch:
     inputs:
       slot:
-        description: "Slot: 0 = concept, 1 = position, 2 = story"
+        description: "Slot: 0 history, 1 legend, 2 biography, 3 fiction"
         type: choice
         options:
           - "0"
           - "1"
           - "2"
+          - "3"
         required: true
         default: "0"
 
@@ -51,15 +53,16 @@ jobs:
             SLOT="${{ github.event.inputs.slot }}"
           else
             case "${{ github.event.schedule }}" in
-              "0 4 * * *") SLOT=0 ;;
-              "0 10 * * *") SLOT=1 ;;
+              "0 22 * * *") SLOT=0 ;;
+              "0 4 * * *") SLOT=1 ;;
               "0 13 * * *") SLOT=2 ;;
+              "0 14 * * *") SLOT=3 ;;
               *) echo "Unknown schedule; refusing to guess a slot" >&2; exit 1 ;;
             esac
           fi
           case "$SLOT" in
-            0|1|2) ;;
-            *) echo "Invalid slot '$SLOT'. Choose 0, 1, or 2." >&2; exit 1 ;;
+            0|1|2|3) ;;
+            *) echo "Invalid slot '$SLOT'. Choose 0, 1, 2, or 3." >&2; exit 1 ;;
           esac
           echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
           echo "Using slot $SLOT"
