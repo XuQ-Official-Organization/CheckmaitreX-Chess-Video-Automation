@@ -36,21 +36,27 @@ async function readTokenResponse(response: Response, platform: string): Promise<
     throw new Error(`${platform} token refresh returned non-JSON`);
   }
 
-  if (!response.ok || typeof data.access_token !== "string") {
-    const message =
-      (typeof data.error_description === "string" && data.error_description) ||
-      (typeof data.error === "string" && data.error) ||
-      (typeof data.message === "string" && data.message) ||
-      `HTTP ${response.status}`;
-    throw new Error(`${platform} token refresh failed: ${message.slice(0, 240)}`);
+  const rawError = typeof data.error === "string" ? data.error : "token_refresh_failed";
+  const safeError = rawError.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80) || "token_refresh_failed";
+  if (!response.ok || typeof data.access_token !== "string" || !data.access_token.trim()) {
+    throw new Error(`${platform} token refresh failed (HTTP ${response.status}; ${safeError}).`);
+  }
+  if (typeof data.expires_in !== "number" || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+    throw new Error(`${platform} token refresh returned an invalid expiry.`);
   }
 
   return {
     access_token: data.access_token,
-    refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
-    expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
+    refresh_token: typeof data.refresh_token === "string" && data.refresh_token
+      ? data.refresh_token
+      : undefined,
+    expires_in: data.expires_in,
     refresh_expires_in:
-      typeof data.refresh_expires_in === "number" ? data.refresh_expires_in : undefined,
+      typeof data.refresh_expires_in === "number" &&
+      Number.isFinite(data.refresh_expires_in) &&
+      data.refresh_expires_in > 0
+        ? data.refresh_expires_in
+        : undefined,
   };
 }
 
@@ -141,7 +147,10 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   if (row.platform === "facebook") {
     const response = await fetch(
       "https://graph.facebook.com/v27.0/me?fields=id,name",
-      { headers: { authorization: `Bearer ${accessToken}` } },
+      {
+        headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+        signal: AbortSignal.timeout(20_000),
+      },
     );
     const body = await response.json().catch(() => ({})) as {
       id?: string;
