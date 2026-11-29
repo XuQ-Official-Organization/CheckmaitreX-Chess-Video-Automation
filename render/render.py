@@ -30,7 +30,7 @@ def verify_video(path, expected_size, expected_fps, expected_duration=None):
     if actual_size != expected_size: raise RuntimeError(f"{path}: expected {expected_size}, got {actual_size}")
     rate=Fraction(video.get("avg_frame_rate","0/1"))
     actual_fps=float(rate)
-    if abs(actual_fps-expected_fps)>0.05: raise RuntimeError(f"{path}: expected {expected_fps} FPS, got {actual_fps:.3f}")
+    if abs(actual_fps-expected_fps)>0.05: raise RuntimeError(f"{path}: expected {expected_fps} fps, got {actual_fps:.3f}")
     duration=float(data["format"]["duration"])
     if expected_duration is not None and abs(duration-expected_duration)>0.75:
         raise RuntimeError(f"{path}: duration differs from audio timeline by {abs(duration-expected_duration):.2f}s")
@@ -116,7 +116,7 @@ def render_video(orientation,payload,durations,audio,output,work,tag,fps):
             for _ in range(int(LEAD_IN*fps)): emit(title)
             total=len(payload["segments"]); previous=None; fade_frames=max(1,int(.45*fps))
             for i,segment in enumerate(payload["segments"]):
-                frames=max(1,int(round((durations[i]+GAP)*FPS))); first=None; last=None
+                frames=max(1,int(round((durations[i]+GAP)*fps))); first=None; last=None
                 for f in range(frames):
                     t=f/max(1,frames-1)
                     current=story_frame(orientation,payload,segment,t,i,total,cast)
@@ -127,7 +127,7 @@ def render_video(orientation,payload,durations,audio,output,work,tag,fps):
                 previous=last
             outro=outro_card(orientation,payload)
             for f in range(int(TAIL*fps)):
-                frame=Image.blend(previous,outro,min(1,(f+1)/max(1,int(.5*fps)))) if f<int(.5*FPS) else outro
+                frame=Image.blend(previous,outro,min(1,(f+1)/max(1,int(.5*fps)))) if f<int(.5*fps) else outro
                 emit(frame)
             proc.stdin.close(); code=proc.wait()
         except Exception:
