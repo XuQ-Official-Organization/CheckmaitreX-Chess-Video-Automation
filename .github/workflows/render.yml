@@ -26,8 +26,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # Use the workflow's own branch so the renderer and Worker source stay aligned.
+      # The workflow lives on main; renderer and publisher scripts live on the restored source branch.
       - uses: actions/checkout@v4
+        with:
+          ref: restore/pre-quality-request-c862422
 
       - uses: actions/setup-python@v5
         with:
