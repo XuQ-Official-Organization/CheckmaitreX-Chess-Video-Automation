@@ -24,6 +24,17 @@ def draw_stick(draw,cx,cy,scale,pose,color=FG):
     draw.line([(cx,cy),shoulder],fill=color,width=w)
     r=scale*0.30; head=(shoulder[0],shoulder[1]-r*1.15)
     draw.ellipse([head[0]-r,head[1]-r,head[0]+r,head[1]+r],outline=color,width=w)
+    eye_x=head[0]+r*.30*(1 if pose.get("face","right")=="right" else -1)
+    eye_y=head[1]-r*.08
+    dot=max(2,int(r*.13))
+    draw.ellipse([eye_x-dot,eye_y-dot,eye_x+dot,eye_y+dot],fill=color)
+    mouth_y=head[1]+r*.38
+    if pose.get("expression")=="smile":
+        draw.arc([head[0]-r*.35,mouth_y-r*.15,head[0]+r*.35,mouth_y+r*.35],start=5,end=175,fill=color,width=max(2,w//2))
+    elif pose.get("expression")=="concern":
+        draw.arc([head[0]-r*.30,mouth_y-r*.05,head[0]+r*.30,mouth_y+r*.28],start=190,end=350,fill=color,width=max(2,w//2))
+    else:
+        draw.line([(head[0]-r*.22,mouth_y),(head[0]+r*.22,mouth_y)],fill=color,width=max(2,w//2))
     arm=scale*0.85
     limb(draw,*shoulder,arm,pose.get("arm_l",22),color,w)
     limb(draw,*shoulder,arm,pose.get("arm_r",-22),color,w)
@@ -60,15 +71,18 @@ def draw_actor(draw,actor,identity,t,W,H,ground):
         y-=abs(math.sin(t*math.pi*12))*scale*0.06
     lean=pose["lean"]*(-1 if face=="left" else 1)
     leg=pose["leg"]; arm_l,arm_r=arm_angles(actor.get("arms","down"),face)
+    shadow_w=scale*.75
+    draw.ellipse([x-shadow_w,y+scale*.92,x+shadow_w,y+scale*1.12],fill=(15,17,21))
+    expression="smile" if actor.get("pose")=="cheer" else "concern" if actor.get("pose")=="slump" else "neutral"
     draw_stick(draw,x,y,scale,{"lean":lean,"arm_l":arm_l,"arm_r":arm_r,
-        "leg_l":leg+stride,"leg_r":-leg-stride},hex_color(identity.get("color")))
+        "leg_l":leg+stride,"leg_r":-leg-stride,"face":face,"expression":expression},hex_color(identity.get("color")))
 
 def draw_prop(draw,name,t,W,H,ground):
     if name=="table":
-        w,h=W*0.28,H*0.028
+        w,h=W*0.38,H*0.035
         draw.rectangle([W/2-w/2,ground-h,W/2+w/2,ground],fill=WOOD)
     elif name=="board":
-        size=H*0.11; x0,y0=W/2-size/2,ground-size-H*0.03
+        size=H*0.20; x0,y0=W/2-size/2,ground-size-H*0.04
         draw.rectangle([x0,y0,x0+size,y0+size],fill=LIGHT_SQ); cell=size/8
         for row in range(8):
             for col in range(8):
