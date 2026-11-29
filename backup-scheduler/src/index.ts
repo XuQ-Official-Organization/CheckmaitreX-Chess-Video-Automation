@@ -1,3 +1,5 @@
+import { DurableObject } from "cloudflare:workers";
+
 interface Env {
   GITHUB_TOKEN: string;
   GITHUB_OWNER: string;
@@ -5,7 +7,7 @@ interface Env {
   GITHUB_BRANCH: string;
   WORKFLOW_FILE: string;
   GRACE_MINUTES: string;
-  DISPATCH_GUARD: DurableObjectNamespace;
+  DISPATCH_GUARD: DurableObjectNamespace<DispatchGuard>;
 }
 
 interface WorkflowRun {
@@ -202,15 +204,12 @@ async function guardRequest(
   key: string,
   nonce?: string,
 ): Promise<{ claimed?: boolean; nonce?: string }> {
-  const id = env.DISPATCH_GUARD.idFromName("daily-render-dispatch-guard");
-  const stub = env.DISPATCH_GUARD.get(id);
-  const response = await stub.fetch("https://guard.internal/state", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, key, nonce }),
-  });
-  if (!response.ok) throw new Error(`Dispatch guard failed: HTTP ${response.status}`);
-  return (await response.json()) as { claimed?: boolean; nonce?: string };
+  const stub = env.DISPATCH_GUARD.getByName(key);
+  if (action === "claim") return stub.claim();
+  if (action === "release") {
+    return { claimed: await stub.release(nonce ?? "") };
+  }
+  return { claimed: await stub.finish(nonce ?? "", action) };
 }
 
 async function monitorSchedules(env: Env): Promise<void> {
@@ -259,75 +258,51 @@ async function monitorSchedules(env: Env): Promise<void> {
   }
 }
 
-export class DispatchGuard {
-  constructor(
-    private readonly state: DurableObjectState,
-    private readonly env: Env,
-  ) {}
-
-  async fetch(request: Request): Promise<Response> {
-    if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
-
-    const body = (await request.json().catch(() => null)) as
-      | {
-          action?: string;
-          key?: string;
-          nonce?: string;
-        }
-      | null;
-    if (!body?.key || !body.action) return json({ error: "invalid request" }, 400);
-
+export class DispatchGuard extends DurableObject<Env> {
+  async claim(): Promise<{ claimed: boolean; nonce?: string }> {
     const now = Date.now();
-    const result = await this.state.storage.transaction(async (txn) => {
-      const entries = await txn.list<GuardRecord>();
-      for (const [entryKey, entry] of entries) {
-        if (entry.expiresAt <= now) await txn.delete(entryKey);
-      }
+    return this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
+      if (record && record.expiresAt > now) return { claimed: false };
 
-      const record = await txn.get<GuardRecord>(body.key!);
-
-      if (body.action === "claim") {
-        if (record && record.expiresAt > now) {
-          return { claimed: false };
-        }
-        const nonce = crypto.randomUUID();
-        await txn.put<GuardRecord>(body.key!, {
-          status: "reserved",
-          nonce,
-          expiresAt: now + CLAIM_TTL_MS,
-          updatedAt: new Date(now).toISOString(),
-        });
-        return { claimed: true, nonce };
-      }
-
-      if (!record || !body.nonce || record.nonce !== body.nonce) {
-        return { claimed: false };
-      }
-
-      if (body.action === "release") {
-        await txn.delete(body.key!);
-        return { claimed: true };
-      }
-
-      if (
-        body.action === "primary_seen" ||
-        body.action === "dispatching" ||
-        body.action === "dispatched"
-      ) {
-        await txn.put<GuardRecord>(body.key!, {
-          ...record,
-          status: body.action,
-          // Keep one compact idempotency marker per slot for 45 days.
-          expiresAt: now + 45 * 24 * 60 * 60 * 1000,
-          updatedAt: new Date(now).toISOString(),
-        });
-        return { claimed: true };
-      }
-
-      return { claimed: false };
+      const nonce = crypto.randomUUID();
+      await txn.put<GuardRecord>("record", {
+        status: "reserved",
+        nonce,
+        expiresAt: now + CLAIM_TTL_MS,
+        updatedAt: new Date(now).toISOString(),
+      });
+      return { claimed: true, nonce };
     });
+  }
 
-    return json(result);
+  async finish(
+    nonce: string,
+    status: "primary_seen" | "dispatching" | "dispatched",
+  ): Promise<boolean> {
+    const now = Date.now();
+    return this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
+      if (!record || record.nonce !== nonce) return false;
+
+      await txn.put<GuardRecord>("record", {
+        ...record,
+        status,
+        // Keep one compact idempotency marker per slot for 45 days.
+        expiresAt: now + 45 * 24 * 60 * 60 * 1000,
+        updatedAt: new Date(now).toISOString(),
+      });
+      return true;
+    });
+  }
+
+  async release(nonce: string): Promise<boolean> {
+    return this.ctx.storage.transaction(async (txn) => {
+      const record = await txn.get<GuardRecord>("record");
+      if (!record || record.nonce !== nonce) return false;
+      await txn.delete("record");
+      return true;
+    });
   }
 }
 
