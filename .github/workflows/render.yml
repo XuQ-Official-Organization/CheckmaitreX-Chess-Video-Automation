@@ -121,7 +121,8 @@ jobs:
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-          X_PUBLISH_ENABLED: ${{ vars.X_PUBLISH_ENABLED }}
+          # Keep disabled until the account owner explicitly approves X API usage.
+          X_PUBLISH_ENABLED: "false"
         run: |
           set -euo pipefail
           if [ ! -f accounts.json ]; then
