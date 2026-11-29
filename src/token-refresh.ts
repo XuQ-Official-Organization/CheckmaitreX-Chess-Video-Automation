@@ -146,6 +146,14 @@ async function markConnectionHealthy(env: Env, platform: string): Promise<void> 
     .run();
 }
 
+async function markConnectionNeedsReauthorization(env: Env, platform: string, message: string): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE social_accounts SET token_status = 'reauthorization_required', last_error = ? WHERE platform = ?",
+  )
+    .bind(message, platform)
+    .run();
+}
+
 export async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
   const accessToken = await decryptToken(passphrase, row.access_token);
@@ -191,18 +199,21 @@ export async function accountForPublishing(env: Env, row: StoredAccount): Promis
     throw new Error("Stored access-token expiry is invalid; reconnect this account.");
   }
 
-  // TikTok publishes refresh-token lifetime explicitly. Never attempt a refresh
-  // with a token that the provider says has already expired.
-  if (row.refresh_expires_at) {
-    const refreshExpiresAt = Date.parse(row.refresh_expires_at);
-    if (!Number.isFinite(refreshExpiresAt) || refreshExpiresAt <= Date.now()) {
-      throw new Error("Refresh token expired; reauthorization is required.");
-    }
-  }
+  // A refresh token can expire before the current access token. Continue using
+  // a still-valid access token, but surface reauthorization before it expires.
+  const refreshExpiresAt = row.refresh_expires_at ? Date.parse(row.refresh_expires_at) : null;
+  const refreshUnavailable = !row.refresh_token ||
+    (refreshExpiresAt !== null && (!Number.isFinite(refreshExpiresAt) || refreshExpiresAt <= Date.now()));
+  const refreshUnavailableMessage =
+    "Refresh token is missing or expired; reauthorization is required before the access token expires.";
 
   // Refresh five minutes early to avoid expiry during a long video upload.
   if (Date.now() < expiresAt - 5 * 60 * 1000) {
-    await markConnectionHealthy(env, row.platform);
+    if (refreshUnavailable) {
+      await markConnectionNeedsReauthorization(env, row.platform, refreshUnavailableMessage);
+    } else {
+      await markConnectionHealthy(env, row.platform);
+    }
     return {
       access_token: accessToken,
       external_id: row.external_id,
@@ -210,8 +221,8 @@ export async function accountForPublishing(env: Env, row: StoredAccount): Promis
     };
   }
 
-  if (!row.refresh_token) {
-    throw new Error("No refresh token is stored; reconnect this account.");
+  if (refreshUnavailable) {
+    throw new Error(refreshUnavailableMessage);
   }
 
   const lockId = await acquireRefreshLock(env, row.platform);
