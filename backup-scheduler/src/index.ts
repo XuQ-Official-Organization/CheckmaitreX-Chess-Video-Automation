@@ -52,13 +52,13 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function manilaDateParts(now: Date, dayOffset = 0) {
+function manilaDateParts(now: Date) {
   const local = new Date(now.getTime() + MANILA_OFFSET_MS);
   const date = new Date(
     Date.UTC(
       local.getUTCFullYear(),
       local.getUTCMonth(),
-      local.getUTCDate() + dayOffset,
+      local.getUTCDate(),
     ),
   );
   return {
@@ -90,13 +90,10 @@ function candidateSchedules(now: Date, graceMinutes: number) {
     key: string;
   }> = [];
 
-  const dates = [manilaDateParts(now)];
-  // Slot 3 is at 22:05 Manila; allow recovery shortly after midnight.
-  if (new Date(now.getTime() + MANILA_OFFSET_MS).getUTCHours() < 3) {
-    dates.push(manilaDateParts(now, -1));
-  }
-
-  for (const date of dates) {
+  // Only recover slots from the current Manila date. The existing render
+  // Worker assigns the current Manila date when /api/jobs is called.
+  const date = manilaDateParts(now);
+  {
     const scheduleDate = [
       date.year,
       String(date.month + 1).padStart(2, "0"),
@@ -104,7 +101,6 @@ function candidateSchedules(now: Date, graceMinutes: number) {
     ].join("-");
 
     for (const slot of SLOTS) {
-      if (date !== dates[0] && slot.slot !== 2 && slot.slot !== 3) continue;
       const targetUtcMs = scheduledUtcMs(date, slot);
       const elapsedMs = now.getTime() - targetUtcMs;
       if (
