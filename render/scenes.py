@@ -85,7 +85,7 @@ def draw_actor(draw, actor, t, W, H, ground):
     face = actor.get("face", "right")
     motion = actor.get("motion", "still")
     x = W * float(actor.get("x", 0.5))
-    y = ground + scale * pose["hip"]
+    y = ground - scale * pose["hip"]
     dx, dy = motion_offset(motion, t, scale)
     x += dx
     y += dy
