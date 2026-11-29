@@ -37,8 +37,8 @@ interface SlotSchedule {
 const SLOTS: SlotSchedule[] = [
   { slot: 0, hourManila: 6, minuteManila: 5 },
   { slot: 1, hourManila: 12, minuteManila: 5 },
-  { slot: 2, hourManila: 21, minuteManila: 5 },
-  { slot: 3, hourManila: 22, minuteManila: 5 },
+  { slot: 2, hourManila: 18, minuteManila: 5 },
+  { slot: 3, hourManila: 0, minuteManila: 5 },
 ];
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;

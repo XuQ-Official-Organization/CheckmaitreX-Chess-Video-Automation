@@ -2,10 +2,10 @@ name: Render chess videos
 
 on:
   schedule:
-    - cron: "5 22 * * *"   # 6:05 AM Manila — history
-    - cron: "5 4 * * *"    # 12:05 PM Manila — legend
-    - cron: "5 13 * * *"  # 9:05 PM Manila — biography
-    - cron: "5 14 * * *"  # 10:05 PM Manila — fiction
+    - cron: "5 22 * * *"  # 6:05 AM Manila — history
+    - cron: "5 4 * * *"   # 12:05 PM Manila — legend
+    - cron: "5 10 * * *"  # 6:05 PM Manila — biography
+    - cron: "5 16 * * *"  # 12:05 AM Manila — fiction
   workflow_dispatch:
     inputs:
       slot:
@@ -55,8 +55,8 @@ jobs:
             case "${{ github.event.schedule }}" in
               "5 22 * * *") SLOT=0 ;;
               "5 4 * * *") SLOT=1 ;;
-              "5 13 * * *") SLOT=2 ;;
-              "5 14 * * *") SLOT=3 ;;
+              "5 10 * * *") SLOT=2 ;;
+              "5 16 * * *") SLOT=3 ;;
               *) echo "Unknown schedule; refusing to guess a slot" >&2; exit 1 ;;
             esac
           fi
