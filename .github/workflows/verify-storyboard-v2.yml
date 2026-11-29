@@ -1,0 +1,126 @@
+name: Verify storyboard v2 pipeline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out storytelling source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/storyboard-v2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck Worker
+        run: npx tsc --noEmit
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install renderer dependencies
+        run: pip install -r render/requirements.txt
+
+      - name: Build full-duration synthetic stage payload
+        run: |
+          set -euo pipefail
+          mkdir -p self-test/audio
+          python - <<'PY'
+          import base64, json, subprocess
+          from pathlib import Path
+
+          scripts = [
+              ("A player entered the hall and took his place at the board.",
+               [{"x":0.30,"pose":"sit","arms":"reach","motion":"bob","face":"right"},
+                {"x":0.70,"pose":"sit","arms":"reach","motion":"bob","face":"left"}],
+               ["table","board","crowd"]),
+              ("He stood up and began walking toward the exit.",
+               [{"x":0.50,"pose":"stand","arms":"down","motion":"walk","face":"right"}],
+               ["crowd"]),
+              ("For a moment, the challenger leaned forward and thought.",
+               [{"x":0.45,"pose":"lean","arms":"chin","motion":"sway","face":"left"}],
+               ["table","board","bubble"]),
+              ("The spectators watched as the clock continued to turn.",
+               [{"x":0.30,"pose":"stand","arms":"point","motion":"tremble","face":"right"},
+                {"x":0.70,"pose":"stand","arms":"down","motion":"still","face":"left"}],
+               ["clock","crowd"]),
+              ("Then the player raised both arms in celebration.",
+               [{"x":0.50,"pose":"cheer","arms":"up","motion":"hop","face":"right"}],
+               ["crowd","bubble"]),
+              ("The opponent slumped, with arms crossed, as the position collapsed.",
+               [{"x":0.35,"pose":"slump","arms":"crossed","motion":"still","face":"right"},
+                {"x":0.70,"pose":"lean","arms":"point","motion":"bob","face":"left"}],
+               ["table","board"]),
+              ("One player reached across the table to offer a handshake.",
+               [{"x":0.32,"pose":"stand","arms":"reach","motion":"still","face":"right"},
+                {"x":0.68,"pose":"stand","arms":"reach","motion":"sway","face":"left"}],
+               ["table"]),
+              ("The crowd remembered the moment long after the game ended.",
+               [{"x":0.20,"pose":"stand","arms":"down","motion":"still","face":"right"},
+                {"x":0.50,"pose":"cheer","arms":"up","motion":"bob","face":"left"},
+                {"x":0.80,"pose":"stand","arms":"point","motion":"still","face":"left"}],
+               ["crowd","bubble","clock"]),
+          ]
+
+          segments = []
+          for i, (text, actors, props) in enumerate(scripts):
+              path = Path("self-test/audio") / f"{i}.mp3"
+              subprocess.run([
+                  "ffmpeg", "-y", "-f", "lavfi", "-i",
+                  f"sine=frequency={440 + i * 30}:duration=18.75",
+                  "-codec:a", "libmp3lame", "-b:a", "64k", str(path)
+              ], check=True, capture_output=True)
+              segments.append({
+                  "moveIndex": 0,
+                  "text": text,
+                  "actors": actors,
+                  "props": props,
+                  "audioBase64": base64.b64encode(path.read_bytes()).decode("ascii")
+              })
+
+          payload = {
+              "title": "The Moment the Hall Went Quiet",
+              "subtitle": "A full-duration animation pipeline test",
+              "brand": "CheckmaîtréX",
+              "startFen": None,
+              "moves": [],
+              "cast": [
+                  {"id": "hero", "color": "#f6821f", "height": 1.0},
+                  {"id": "rival", "color": "#4a9eda", "height": 1.05}
+              ],
+              "segments": segments,
+              "verticalShortMaxSec": 175
+          }
+          Path("self-test/payload.json").write_text(json.dumps(payload))
+          PY
+
+      - name: Render full-duration animated stickman videos
+        run: python render/render.py self-test/payload.json self-test/result.json
+
+      - name: Verify output variants, duration, frame rate and dimensions
+        run: |
+          set -euo pipefail
+          jq -e '.variants.landscape == "landscape.mp4" and .variants.vertical == "vertical.mp4" and .segmentCount == 8 and .durationSec >= 155 and .durationSec <= 165' self-test/result.json
+          test -s work/landscape.mp4
+          test -s work/vertical.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080x20/1'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920x20/1'
