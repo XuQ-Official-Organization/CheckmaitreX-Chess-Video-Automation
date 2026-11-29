@@ -23,12 +23,6 @@
       }
     ]
   },
-  "exports": {
-    "DispatchGuard": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
-  },
   "vars": {
     "GITHUB_OWNER": "XuQ-Official-Organization",
     "GITHUB_REPO": "CheckmaitreX-Chess-Video-Automation",
