@@ -84,7 +84,7 @@ jobs:
           API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
-          curl --fail-with-body -sS "$WORKER_URL/api/accounts" \
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/accounts/refresh" \
             -H "x-api-token: $API_TOKEN" -o accounts.json
           python3 - <<'PY'
           import json
