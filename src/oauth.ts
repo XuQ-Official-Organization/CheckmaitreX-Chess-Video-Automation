@@ -80,9 +80,9 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   const state = randomToken(16);
 
   await env.DB.prepare(
-    "INSERT INTO oauth_states (state, platform, code_verifier, created_at) VALUES (?, ?, ?, ?)",
+    "INSERT INTO oauth_states (state, platform, created_at) VALUES (?, ?, ?)",
   )
-    .bind(state, platform.id, null, new Date().toISOString())
+    .bind(state, platform.id, new Date().toISOString())
     .run();
 
   const authorize = new URL(platform.authorizeUrl);
@@ -134,10 +134,10 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   }
 
   const stored = await env.DB.prepare(
-    "SELECT platform, code_verifier, created_at FROM oauth_states WHERE state = ?",
+    "SELECT platform, created_at FROM oauth_states WHERE state = ?",
   )
     .bind(state)
-    .first<{ platform: string; code_verifier: string | null; created_at: string }>();
+    .first<{ platform: string; created_at: string }>();
 
   if (!stored || stored.platform !== platform.id) {
     return page(
