@@ -100,7 +100,7 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   params.set("redirect_uri", redirectUri(env, platform));
   params.set("response_type", "code");
   params.set("state", state);
-  if (platform.id === "facebook") {
+  if (platform.id === "facebook" || platform.id === "instagram") {
     if (!platform.configId) {
       return page("Facebook Login is not configured", "<p>Set the Facebook Login for Business configuration ID in the platform settings.</p>");
     }
@@ -216,7 +216,7 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const refreshToken = token.refresh_token
     ? await encryptToken(passphrase, token.refresh_token)
     : null;
-  const expiresAt = platform.id !== "facebook" && token.expires_in
+  const expiresAt = platform.id !== "facebook" && platform.id !== "instagram" && token.expires_in
     ? new Date(Date.now() + token.expires_in * 1000).toISOString()
     : null;
 
@@ -266,7 +266,7 @@ async function exchangeCode(
   verifier: string | null,
 ): Promise<TokenResponse> {
   const form = new URLSearchParams();
-  if (platform.id !== "facebook") form.set("grant_type", "authorization_code");
+  if (platform.id !== "facebook" && platform.id !== "instagram") form.set("grant_type", "authorization_code");
   form.set("code", code);
   form.set("redirect_uri", redirect);
 
@@ -288,8 +288,8 @@ async function exchangeCode(
   }
 
   let response: Response;
-  if (platform.id === "facebook") {
-    // Meta's authorization-code exchange for Facebook Login for Business uses GET.
+  if (platform.id === "facebook" || platform.id === "instagram") {
+    // Meta authorization-code exchange for Facebook Login for Business uses GET.
     const endpoint = new URL(platform.tokenUrl);
     for (const [key, value] of form.entries()) endpoint.searchParams.set(key, value);
     response = await fetch(endpoint.toString(), { method: "GET", headers: { accept: "application/json" } });
@@ -329,6 +329,33 @@ async function exchangeCode(
 
 async function lookupIdentity(platform: PlatformMeta, accessToken: string): Promise<Identity> {
   const auth = { authorization: `Bearer ${accessToken}` };
+
+  if (platform.id === "instagram") {
+    const response = await fetch(
+      `https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`,
+    );
+    const data = (await response.json()) as {
+      data?: Array<{
+        id: string;
+        name: string;
+        access_token: string;
+        instagram_business_account?: { id: string; username?: string };
+      }>;
+    };
+
+    const page = data.data?.find((item) => item.instagram_business_account?.id);
+    const instagramAccount = page?.instagram_business_account;
+    if (!page || !instagramAccount?.id) {
+      throw new Error("no Instagram professional account connected to an accessible Facebook Page was found");
+    }
+
+    return {
+      name: instagramAccount.username ? `@${instagramAccount.username}` : page.name,
+      id: instagramAccount.id,
+      extra: { pageId: page.id, instagramUserId: instagramAccount.id },
+      accessTokenOverride: page.access_token,
+    };
+  }
 
   if (platform.id === "facebook") {
     const response = await fetch(
