@@ -92,7 +92,7 @@ function normalizeActor(raw:unknown,index:number,cast:StoryCharacter[]):StageAct
     pose:pick(POSES,rec.pose,"stand"),arms:pick(ARMS,rec.arms,"down"),
     motion:pick(MOTIONS,rec.motion,"still"),face:pick(FACES,rec.face,"right")};
 }
-function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];props:string[];environment:string;camera:{shot:"wide"|"two"|"medium"|"group"|"close";focus:number}} {
+function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];props:string[];environment:typeof ENVIRONMENTS[number];camera:{shot:typeof SHOTS[number];focus:number}} {
   const rec=raw&&typeof raw==="object"?(raw as Record<string,unknown>):{};
   const actors=Array.isArray(rec.actors)?rec.actors.slice(0,MAX_ACTORS).map((a,i)=>normalizeActor(a,i,cast)):[];
   const props=Array.isArray(rec.props)?rec.props.map((p)=>typeof p==="string"?p.trim().toLowerCase():"")
