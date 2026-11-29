@@ -70,9 +70,9 @@ export async function renderConnectPage(
       : `<span class="badge off">not connected</span>`;
 
     const lifecycle = platform.id === "facebook"
-      ? "Page token validity is checked by Facebook during publishing."
+      ? "Facebook validates the Page token when publishing; Meta may still revoke it."
       : hasRefreshToken
-        ? "Access token renews automatically when needed."
+        ? "Access token renews automatically while the provider refresh token remains valid."
         : "No refresh token is stored; reconnect may be required when this token expires.";
     const detail = account
       ? `<div class="meta">${esc(account.account_name ?? platform.id)} · since ${esc(account.connected_at.slice(0, 10))}</div>
