@@ -49,6 +49,7 @@ interface TokenResponse {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
+  refresh_expires_in?: number;
 }
 
 interface Identity {
@@ -216,22 +217,33 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const refreshToken = token.refresh_token
     ? await encryptToken(passphrase, token.refresh_token)
     : null;
+  const now = Date.now();
   const expiresAt = platform.id !== "facebook" && token.expires_in
-    ? new Date(Date.now() + token.expires_in * 1000).toISOString()
+    ? new Date(now + token.expires_in * 1000).toISOString()
     : null;
+  const refreshExpiresAt = token.refresh_expires_in
+    ? new Date(now + token.refresh_expires_in * 1000).toISOString()
+    : null;
+  const connectedAt = new Date(now).toISOString();
 
   await env.DB.prepare(
-    `INSERT INTO social_accounts (platform, account_name, external_id, access_token, refresh_token, expires_at, scopes, extra, connected_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO social_accounts
+       (platform, account_name, external_id, access_token, refresh_token, expires_at,
+        refresh_expires_at, scopes, extra, connected_at, token_status, last_refreshed_at, last_error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'connected', NULL, NULL)
      ON CONFLICT(platform) DO UPDATE SET
        account_name = excluded.account_name,
        external_id = excluded.external_id,
        access_token = excluded.access_token,
        refresh_token = excluded.refresh_token,
        expires_at = excluded.expires_at,
+       refresh_expires_at = excluded.refresh_expires_at,
        scopes = excluded.scopes,
        extra = excluded.extra,
-       connected_at = excluded.connected_at`,
+       connected_at = excluded.connected_at,
+       token_status = 'connected',
+       last_refreshed_at = NULL,
+       last_error = NULL`,
   )
     .bind(
       platform.id,
@@ -240,9 +252,10 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
       accessToken,
       refreshToken,
       expiresAt,
+      refreshExpiresAt,
       platform.scopes.join(" "),
       JSON.stringify(identity.extra),
-      new Date().toISOString(),
+      connectedAt,
     )
     .run();
 
@@ -320,6 +333,8 @@ async function exchangeCode(
     access_token: accessToken,
     refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
     expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
+    refresh_expires_in:
+      typeof data.refresh_expires_in === "number" ? data.refresh_expires_in : undefined,
   };
 }
 
