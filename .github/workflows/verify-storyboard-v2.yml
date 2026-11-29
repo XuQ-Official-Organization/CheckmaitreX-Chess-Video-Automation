@@ -82,6 +82,8 @@ jobs:
           ]
 
           segments = []
+          environments = ["hall", "street", "room", "arena", "outdoor", "castle", "hall", "void"]
+          shots = ["wide", "two", "medium", "group", "close", "medium", "two", "wide"]
           for i, (text, actors, props) in enumerate(scripts):
               path = Path("self-test/audio") / f"{i}.mp3"
               subprocess.run([
@@ -89,9 +91,12 @@ jobs:
                   f"sine=frequency={440 + i * 30}:duration=18.75",
                   "-codec:a", "libmp3lame", "-b:a", "64k", str(path)
               ], check=True, capture_output=True)
+              actors = [{**actor, "id": "hero" if j == 0 else "rival"} for j, actor in enumerate(actors)]
               segments.append({
                   "moveIndex": 0,
                   "text": text,
+                  "environment": environments[i],
+                  "camera": {"shot": shots[i], "focus": 0.25 + (i % 4) * 0.16},
                   "actors": actors,
                   "props": props,
                   "audioBase64": base64.b64encode(path.read_bytes()).decode("ascii")
