@@ -1,4 +1,4 @@
-export type PlatformId = "facebook" | "tiktok" | "x" | "youtube";
+export type PlatformId = "facebook" | "tiktok" | "youtube";
 
 export interface PlatformMeta {
   id: PlatformId;
@@ -12,7 +12,6 @@ export interface PlatformMeta {
   extraAuthParams?: Record<string, string>;
   /** Meta Facebook Login for Business configuration ID. */
   configId?: string;
-  pkce?: boolean;
   notes: string;
 }
 
@@ -43,18 +42,6 @@ export const PLATFORMS: PlatformMeta[] = [
     clientIdEnv: "TIKTOK_CLIENT_KEY",
     clientSecretEnv: "TIKTOK_CLIENT_SECRET",
     notes: "Uses FILE_UPLOAD, so no verified domain is needed.",
-  },
-  {
-    id: "x",
-    label: "X",
-    variant: "landscape",
-    scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"],
-    authorizeUrl: "https://twitter.com/i/oauth2/authorize",
-    tokenUrl: "https://api.twitter.com/2/oauth2/token",
-    clientIdEnv: "X_CLIENT_ID",
-    clientSecretEnv: "X_CLIENT_SECRET",
-    pkce: true,
-    notes: "Chunked media upload. Needs a paid X API tier for write access.",
   },
   {
     id: "youtube",

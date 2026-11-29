@@ -69,12 +69,6 @@ async function refreshToken(
     endpoint = "https://open.tiktokapis.com/v2/oauth/token/";
     form.set("client_key", secret(env, "TIKTOK_CLIENT_KEY"));
     form.set("client_secret", secret(env, "TIKTOK_CLIENT_SECRET"));
-  } else if (platform === "x") {
-    endpoint = "https://api.x.com/2/oauth2/token";
-    const clientId = secret(env, "X_CLIENT_ID");
-    const clientSecret = secret(env, "X_CLIENT_SECRET");
-    headers.authorization = `Basic ${btoa(`${clientId}:${clientSecret}`)}`;
-    form.set("client_id", clientId);
   } else if (platform === "youtube") {
     endpoint = "https://oauth2.googleapis.com/token";
     form.set("client_id", secret(env, "GOOGLE_CLIENT_ID"));

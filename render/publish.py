@@ -14,11 +14,8 @@ import requests
 
 GRAPH = "https://graph.facebook.com/v27.0"
 TIKTOK = "https://open.tiktokapis.com/v2"
-X_UPLOAD = "https://api.x.com/2/media/upload"
-X_TWEETS = "https://api.x.com/2/tweets"
 YT_UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
 
-X_CHUNK = 4 * 1024 * 1024
 TIKTOK_CHUNK = 10 * 1024 * 1024
 
 
@@ -138,75 +135,6 @@ def publish_tiktok(account, video, path):
 
 
 # ---------------------------------------------------------------------------
-# X — chunked media upload, then a tweet
-# ---------------------------------------------------------------------------
-
-
-def publish_x(account, video, path):
-    headers = {"authorization": f"Bearer {account['access_token']}"}
-    size = Path(path).stat().st_size
-
-    init = requests.post(
-        f"{X_UPLOAD}/initialize",
-        headers={**headers, "content-type": "application/json"},
-        json={
-            "media_type": "video/mp4",
-            "total_bytes": size,
-            "media_category": "tweet_video",
-        },
-        timeout=120,
-    )
-
-    media_id = (init.json().get("data") or {}).get("id")
-    if init.status_code >= 400 or not media_id:
-        fail(f"X media init returned {init.status_code}")
-
-    with open(path, "rb") as handle:
-        index = 0
-        while True:
-            blob = handle.read(X_CHUNK)
-            if not blob:
-                break
-            append = requests.post(
-                f"{X_UPLOAD}/{media_id}/append",
-                headers=headers,
-                files={"media": ("chunk.bin", blob, "application/octet-stream")},
-                data={"segment_index": str(index)},
-                timeout=900,
-            )
-            if append.status_code >= 400:
-                fail(f"X chunk {index} failed with {append.status_code}")
-            index += 1
-
-    finalize = requests.post(f"{X_UPLOAD}/{media_id}/finalize", headers=headers, timeout=120)
-    if finalize.status_code >= 400:
-        fail(f"X finalize returned {finalize.status_code}")
-
-    for _ in range(30):
-        status = requests.get(f"{X_UPLOAD}?media_id={media_id}", headers=headers, timeout=60)
-        info = (status.json().get("data") or {}).get("processing_info") or {}
-        state = info.get("state")
-        if state in (None, "succeeded"):
-            break
-        if state == "failed":
-            fail((info.get("error") or {}).get("message", "X could not process the video"))
-        time.sleep(5)
-
-    tweet = requests.post(
-        X_TWEETS,
-        headers={**headers, "content-type": "application/json"},
-        json={"text": caption(video), "media": {"media_ids": [media_id]}},
-        timeout=120,
-    )
-
-    tweet_data = tweet.json().get("data") or {}
-    if tweet.status_code >= 400 or not tweet_data.get("id"):
-        fail(tweet.json().get("detail", f"X tweet returned {tweet.status_code}"))
-
-    return {"id": tweet_data["id"], "url": f"https://x.com/i/status/{tweet_data['id']}"}
-
-
-# ---------------------------------------------------------------------------
 # YouTube — resumable upload straight from the file
 # ---------------------------------------------------------------------------
 
@@ -258,7 +186,6 @@ def publish_youtube(account, video, path):
 PUBLISHERS = {
     "facebook": ("landscape", publish_facebook),
     "tiktok": ("verticalShort", publish_tiktok),
-    "x": ("landscape", publish_x),
     "youtube": ("landscape", publish_youtube),
 }
 
