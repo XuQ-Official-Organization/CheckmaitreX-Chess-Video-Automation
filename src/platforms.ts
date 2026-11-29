@@ -54,7 +54,7 @@ export const PLATFORMS: PlatformMeta[] = [
     clientIdEnv: "X_CLIENT_ID",
     clientSecretEnv: "X_CLIENT_SECRET",
     pkce: true,
-    notes: "Chunked media upload. Needs a paid X API tier for write access.",
+    notes: "Publishing stays disabled by default until X API usage and budget are explicitly approved.",
   },
   {
     id: "youtube",
