@@ -6,7 +6,7 @@ This is a separate Cloudflare Worker project. It does not replace or modify the 
 ## What it does
 
 - Runs a monitor every five minutes.
-- Checks the four Manila schedule windows (06:05, 12:05, 21:05, 22:05).
+- Checks the four Manila schedule windows (06:00, 12:00, 18:00, 00:00).
 - Waits at least 20 minutes after the expected GitHub schedule and only recovers within the same Manila date (up to 3.5 hours after the slot).
 - Looks for a matching GitHub Actions run with event `schedule` on the configured branch.
 - If no primary scheduled run exists, dispatches the existing `render.yml` workflow with the matching slot input.
@@ -43,13 +43,13 @@ GitHub Actions first so an accepted dispatch is not repeated.
 
 | Manila time | Slot | Content |
 | --- | ---: | --- |
-| 06:05 | 0 | History |
-| 12:05 | 1 | Legends / Folklore |
-| 21:05 | 2 | Player Biography |
-| 22:05 | 3 | Fiction |
+| 06:00 | 0 | History |
+| 12:00 | 1 | Legends / Folklore |
+| 18:00 | 2 | Player Biography |
+| 00:00 | 3 | Fiction |
 
 ## Safety
 
-- No changes are made to the primary workflow.
+- The primary workflow schedule is updated in the same change so its slots stay aligned with the backup scheduler.
 - No changes are made to the existing production Worker, D1 database, R2 bucket, OAuth, or publishing code.
 - No manual workflow dispatch is performed by this repository change.
