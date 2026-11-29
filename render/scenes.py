@@ -27,7 +27,10 @@ def draw_stick(draw,cx,cy,scale,pose,color=FG):
     eye_x=head[0]+r*.30*(1 if pose.get("face","right")=="right" else -1)
     eye_y=head[1]-r*.08
     dot=max(2,int(r*.13))
-    draw.ellipse([eye_x-dot,eye_y-dot,eye_x+dot,eye_y+dot],fill=color)
+    if pose.get("blink"):
+        draw.line([(eye_x-dot,eye_y),(eye_x+dot,eye_y)],fill=color,width=max(2,int(r*.10)))
+    else:
+        draw.ellipse([eye_x-dot,eye_y-dot,eye_x+dot,eye_y+dot],fill=color)
     mouth_y=head[1]+r*.38
     if pose.get("expression")=="smile":
         draw.arc([head[0]-r*.35,mouth_y-r*.15,head[0]+r*.35,mouth_y+r*.35],start=5,end=175,fill=color,width=max(2,w//2))
@@ -67,15 +70,21 @@ def draw_actor(draw,actor,identity,t,W,H,ground):
     dx,dy=motion_offset(motion,t,scale); x+=dx; y+=dy
     stride=0.0
     if motion=="walk":
-        x=W*(0.12+0.76*t); stride=26*math.sin(t*math.pi*12)
+        direction=1 if face=="right" else -1
+        x=W*(0.12+0.76*t if direction==1 else 0.88-0.76*t)
+        stride=26*math.sin(t*math.pi*12)*direction
         y-=abs(math.sin(t*math.pi*12))*scale*0.06
     lean=pose["lean"]*(-1 if face=="left" else 1)
+    if motion in ("bob","sway"): lean += math.sin(t*math.pi*2)*2.5
     leg=pose["leg"]; arm_l,arm_r=arm_angles(actor.get("arms","down"),face)
+    gesture=math.sin(t*math.pi*2)*7 if actor.get("arms") in ("reach","up","point") else 0
+    arm_l += gesture; arm_r -= gesture
     shadow_w=scale*.75
-    draw.ellipse([x-shadow_w,y+scale*.92,x+shadow_w,y+scale*1.12],fill=(15,17,21))
+    draw.ellipse([x-shadow_w,ground-scale*.035,x+shadow_w,ground+scale*.12],fill=(15,17,21))
     expression="smile" if actor.get("pose")=="cheer" else "concern" if actor.get("pose")=="slump" else "neutral"
+    blink=(.42 <= t <= .46) or (.86 <= t <= .90)
     draw_stick(draw,x,y,scale,{"lean":lean,"arm_l":arm_l,"arm_r":arm_r,
-        "leg_l":leg+stride,"leg_r":-leg-stride,"face":face,"expression":expression},hex_color(identity.get("color")))
+        "leg_l":leg+stride,"leg_r":-leg-stride,"face":face,"expression":expression,"blink":blink},hex_color(identity.get("color")))
 
 def draw_prop(draw,name,t,W,H,ground):
     if name=="table":
