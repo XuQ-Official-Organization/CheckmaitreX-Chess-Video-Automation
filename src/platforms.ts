@@ -12,7 +12,6 @@ export interface PlatformMeta {
   extraAuthParams?: Record<string, string>;
   /** Meta Facebook Login for Business configuration ID. */
   configId?: string;
-  pkce?: boolean;
   notes: string;
 }
 
