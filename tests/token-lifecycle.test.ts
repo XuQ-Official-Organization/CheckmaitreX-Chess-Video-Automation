@@ -131,6 +131,7 @@ async function verifyPublishingReceivesNewlyRefreshedToken(): Promise<void> {
     refresh_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     extra: "{}",
   };
+  const encryptedOldAccess = row.access_token;
   const db = new RefreshFlowDatabase(row);
   const env = {
     DB: db,
@@ -152,7 +153,7 @@ async function verifyPublishingReceivesNewlyRefreshedToken(): Promise<void> {
       "Publishing must receive the newly refreshed access token, not the expired token",
     );
     assert(
-      typeof db.account.access_token === "string" && db.account.access_token !== row.access_token,
+      typeof db.account.access_token === "string" && db.account.access_token !== encryptedOldAccess,
       true,
       "New access token must also be persisted encrypted",
     );
