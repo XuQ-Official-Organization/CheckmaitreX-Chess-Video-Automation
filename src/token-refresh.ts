@@ -87,7 +87,7 @@ async function refreshToken(
     throw new Error(`Token refresh is not supported for ${platform}`);
   }
 
-  const response = await fetch(endpoint, { method: "POST", headers, body: form });
+  const response = await fetch(endpoint, { method: "POST", headers, body: form, signal: AbortSignal.timeout(20_000) });
   return readTokenResponse(response, platform);
 }
 
@@ -205,7 +205,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
               expires_at, refresh_expires_at, extra
        FROM social_accounts WHERE platform = ?`,
     ).bind(row.platform).first<StoredAccount>();
-    if (latest?.expires_at && Date.parse(latest.expires_at) > Date.now() + 60_000) {
+    if (latest?.expires_at && Date.parse(latest.expires_at) > Date.now() + 5 * 60 * 1000) {
       const latestToken = await decryptToken(passphrase, latest.access_token);
       return {
         access_token: latestToken,
