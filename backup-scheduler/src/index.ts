@@ -20,7 +20,7 @@ interface WorkflowRunsResponse {
 }
 
 interface GuardRecord {
-  status: "reserved" | "primary_seen" | "dispatched";
+  status: "reserved" | "primary_seen" | "dispatching" | "dispatched";
   nonce: string;
   expiresAt: number;
   updatedAt: string;
@@ -198,7 +198,7 @@ async function dispatchSlot(env: Env, slot: number): Promise<void> {
 
 async function guardRequest(
   env: Env,
-  action: "claim" | "primary_seen" | "dispatched" | "release",
+  action: "claim" | "primary_seen" | "dispatching" | "dispatched" | "release",
   key: string,
   nonce?: string,
 ): Promise<{ claimed?: boolean; nonce?: string }> {
@@ -238,11 +238,18 @@ async function monitorSchedules(env: Env): Promise<void> {
         continue;
       }
 
+      // Persist the intent before the network request. If the request times out
+      // after GitHub accepted it, we must not blindly dispatch the same slot again.
+      await guardRequest(env, "dispatching", candidate.key, claim.nonce);
       await dispatchSlot(env, candidate.slot);
       await guardRequest(env, "dispatched", candidate.key, claim.nonce);
       console.log("backup_dispatched", candidate.key);
     } catch (error) {
-      await guardRequest(env, "release", candidate.key, claim.nonce).catch(() => undefined);
+      // Only failures before dispatch intent may be retried automatically.
+      const guard = await guardRequest(env, "claim", candidate.key).catch(() => ({ claimed: false }));
+      if (guard.claimed) {
+        await guardRequest(env, "release", candidate.key, guard.nonce).catch(() => undefined);
+      }
       console.error(
         "backup_dispatch_check_failed",
         candidate.key,
@@ -302,7 +309,11 @@ export class DispatchGuard {
         return { claimed: true };
       }
 
-      if (body.action === "primary_seen" || body.action === "dispatched") {
+      if (
+        body.action === "primary_seen" ||
+        body.action === "dispatching" ||
+        body.action === "dispatched"
+      ) {
         await txn.put<GuardRecord>(body.key!, {
           ...record,
           status: body.action,
