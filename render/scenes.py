@@ -1,5 +1,6 @@
 """Composable stickman stage with reusable character identities."""
 import math
+from functools import lru_cache
 from PIL import ImageFont
 
 FG=(230,232,235); DIM=(120,132,145); ACCENT=(246,130,31)
@@ -87,6 +88,10 @@ def draw_actor(draw,actor,identity,t,W,H,ground):
     draw_stick(draw,x,y,scale,{"lean":lean,"arm_l":arm_l,"arm_r":arm_r,
         "leg_l":leg+stride,"leg_r":-leg-stride,"face":face,"expression":expression,"blink":blink},hex_color(identity.get("color")))
 
+@lru_cache(maxsize=8)
+def piece_font(size):
+    return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",size)
+
 def draw_prop(draw,name,t,W,H,ground,fen=None):
     if name=="table":
         w,h=W*0.38,H*0.035
@@ -101,7 +106,7 @@ def draw_prop(draw,name,t,W,H,ground,fen=None):
             rows=fen.split()[0].split("/")
             glyphs={"K":"♔","Q":"♕","R":"♖","B":"♗","N":"♘","P":"♙",
                     "k":"♚","q":"♛","r":"♜","b":"♝","n":"♞","p":"♟"}
-            piece_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",max(12,int(cell*.82)))
+            piece_face=piece_font(max(12,int(cell*.82)))
             for row,rank in enumerate(rows[:8]):
                 col=0
                 for symbol in rank:
@@ -111,11 +116,11 @@ def draw_prop(draw,name,t,W,H,ground,fen=None):
                     if symbol not in glyphs or col>=8:
                         continue
                     glyph=glyphs[symbol]
-                    box=draw.textbbox((0,0),glyph,font=piece_font,stroke_width=max(1,int(cell*.035)))
+                    box=draw.textbbox((0,0),glyph,font=piece_face,stroke_width=max(1,int(cell*.035)))
                     gx=x0+col*cell+(cell-(box[2]-box[0]))/2-box[0]
                     gy=y0+row*cell+(cell-(box[3]-box[1]))/2-box[1]
                     white=symbol.isupper()
-                    draw.text((gx,gy),glyph,font=piece_font,fill=(250,248,240) if white else (35,38,43),
+                    draw.text((gx,gy),glyph,font=piece_face,fill=(250,248,240) if white else (35,38,43),
                               stroke_width=max(1,int(cell*.035)),stroke_fill=(70,56,43) if white else (240,226,204))
                     col+=1
     elif name=="clock":
