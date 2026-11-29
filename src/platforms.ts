@@ -42,7 +42,7 @@ export const PLATFORMS: PlatformMeta[] = [
     tokenUrl: "https://open.tiktokapis.com/v2/oauth/token/",
     clientIdEnv: "TIKTOK_CLIENT_KEY",
     clientSecretEnv: "TIKTOK_CLIENT_SECRET",
-    notes: "Uses FILE_UPLOAD, so no verified domain is needed.",
+    notes: "Direct publishing is paused until creator settings and explicit per-post consent are implemented. Token renewal works while the provider refresh token remains valid.",
   },
   {
     id: "x",
@@ -69,7 +69,7 @@ export const PLATFORMS: PlatformMeta[] = [
     clientIdEnv: "GOOGLE_CLIENT_ID",
     clientSecretEnv: "GOOGLE_CLIENT_SECRET",
     extraAuthParams: { access_type: "offline", prompt: "consent" },
-    notes: "Resumable upload. Unverified apps are capped at 2 uploads per day.",
+    notes: "Google Testing-mode authorizations expire after 7 days; production OAuth policy review is still required for durable publishing.",
   },
 ];
 
