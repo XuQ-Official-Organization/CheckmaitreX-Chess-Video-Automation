@@ -165,7 +165,7 @@ async function hasPrimaryScheduledRun(
   const earliestAcceptedMs = targetUtcMs - 3 * 60 * 1000;
   return (body.workflow_runs ?? []).some((run) => {
     const createdMs = Date.parse(run.created_at);
-    const workflowPath = run.path.split("@")[0];
+    const workflowPath = run.path.split("@")[0].replace(/^\\/+/, "");
     return (
       run.event === "schedule" &&
       workflowPath === `.github/workflows/${env.WORKFLOW_FILE}` &&
@@ -272,13 +272,15 @@ export class DispatchGuard {
 
     const now = Date.now();
     const result = await this.state.storage.transaction(async (txn) => {
+      const entries = await txn.list<GuardRecord>();
+      for (const [entryKey, entry] of entries) {
+        if (entry.expiresAt <= now) await txn.delete(entryKey);
+      }
+
       const record = await txn.get<GuardRecord>(body.key!);
 
       if (body.action === "claim") {
-        if (
-          record &&
-          (record.status !== "reserved" || record.expiresAt > now)
-        ) {
+        if (record && record.expiresAt > now) {
           return { claimed: false };
         }
         const nonce = crypto.randomUUID();
