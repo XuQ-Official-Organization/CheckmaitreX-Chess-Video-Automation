@@ -116,7 +116,7 @@ def publish_instagram(account, video, path):
 
     # 3) Wait for Meta to finish processing before publishing.
     status_data = {}
-    for attempt in range(6):
+    for attempt in range(5):
         status = requests.get(
             f"{GRAPH}/{container_id}",
             params={"fields": "status_code,status", "access_token": token},
@@ -130,7 +130,7 @@ def publish_instagram(account, video, path):
             break
         if state in ("ERROR", "EXPIRED"):
             fail(f"Instagram container processing ended with {state}: {status_data.get('status', '')}")
-        if attempt < 5:
+        if attempt < 4:
             time.sleep(60)
     else:
         fail(f"Instagram container did not reach FINISHED within five minutes: {status_data.get('status_code', 'unknown')}")
