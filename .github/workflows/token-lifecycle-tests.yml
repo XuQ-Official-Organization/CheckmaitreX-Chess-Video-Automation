@@ -49,3 +49,5 @@ jobs:
         run: npm run test:token-lifecycle
       - name: Facebook token exchange tests
         run: npm run test:facebook-token-exchange
+      - name: Token lifecycle migration test
+        run: python3 tests/token-lifecycle-migration.test.py
