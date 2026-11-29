@@ -45,7 +45,7 @@ h1{font-size:19px}a{color:#f6821f}code{background:#161b22;padding:2px 6px;border
   );
 }
 
-interface TokenResponse {
+export interface TokenResponse {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
@@ -349,7 +349,7 @@ async function exchangeCode(
   };
 }
 
-async function exchangeFacebookLongLivedToken(
+export async function exchangeFacebookLongLivedToken(
   clientId: string,
   clientSecret: string,
   shortLivedToken: TokenResponse,
