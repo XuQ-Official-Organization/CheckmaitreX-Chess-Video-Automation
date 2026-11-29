@@ -1,0 +1,85 @@
+name: Verify storytelling pipeline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out storytelling source
+        uses: actions/checkout@v4
+        with:
+          ref: restore/pre-quality-request-c862422
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck Worker
+        run: npx tsc --noEmit
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install renderer dependencies
+        run: pip install -r render/requirements.txt
+
+      - name: Build synthetic audio payload
+        run: |
+          set -euo pipefail
+          mkdir -p self-test/audio
+          python - <<'PY'
+          import base64, json, subprocess
+          from pathlib import Path
+          segments = []
+          for i in range(8):
+              path = Path("self-test/audio") / f"{i}.mp3"
+              subprocess.run([
+                  "ffmpeg", "-y", "-f", "lavfi", "-i",
+                  f"sine=frequency={440 + i * 30}:duration=3",
+                  "-codec:a", "libmp3lame", "-b:a", "64k", str(path)
+              ], check=True, capture_output=True)
+              segments.append({
+                  "moveIndex": 0,
+                  "text": f"This is synthetic narration segment {i + 1}. The self-test verifies that the storytelling renderer displays readable text cards without a chessboard.",
+                  "audioBase64": base64.b64encode(path.read_bytes()).decode("ascii")
+              })
+          payload = {
+              "title": "A Story Told Without a Board",
+              "subtitle": "Automated text-card renderer verification",
+              "brand": "CheckmaîtréX",
+              "startFen": None,
+              "moves": [],
+              "segments": segments,
+              "verticalShortMaxSec": 175
+          }
+          Path("self-test/payload.json").write_text(json.dumps(payload))
+          PY
+
+      - name: Render synthetic text-card videos
+        run: python render/render.py self-test/payload.json self-test/result.json
+
+      - name: Verify output variants and video metadata
+        run: |
+          set -euo pipefail
+          jq -e '.variants.landscape == "landscape.mp4" and .variants.vertical == "vertical.mp4" and .segmentCount == 8 and .durationSec > 20' self-test/result.json
+          test -s work/landscape.mp4
+          test -s work/vertical.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920'
