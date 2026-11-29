@@ -189,6 +189,17 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
   }
 
+  // Facebook's authorization-code exchange yields a short-lived user token.
+  // Exchange it server-side for a long-lived user token before requesting the
+  // Page token, otherwise the stored Page token may inherit a short lifetime.
+  if (platform.id === "facebook") {
+    try {
+      token = await exchangeFacebookLongLivedToken(clientId, clientSecret, token);
+    } catch (err) {
+      return page("Facebook token extension failed", `<p>${escapeHtml((err as Error).message)}</p><p>No account was saved. Return to Connect and try again.</p>`);
+    }
+  }
+
   let identity: Identity;
   try {
     identity = await lookupIdentity(platform, token.access_token);
@@ -335,6 +346,45 @@ async function exchangeCode(
     expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
     refresh_expires_in:
       typeof data.refresh_expires_in === "number" ? data.refresh_expires_in : undefined,
+  };
+}
+
+async function exchangeFacebookLongLivedToken(
+  clientId: string,
+  clientSecret: string,
+  shortLivedToken: TokenResponse,
+): Promise<TokenResponse> {
+  const endpoint = new URL("https://graph.facebook.com/v27.0/oauth/access_token");
+  endpoint.searchParams.set("grant_type", "fb_exchange_token");
+  endpoint.searchParams.set("client_id", clientId);
+  endpoint.searchParams.set("client_secret", clientSecret);
+  endpoint.searchParams.set("fb_exchange_token", shortLivedToken.access_token);
+
+  const response = await fetch(endpoint.toString(), {
+    method: "GET",
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const raw = await response.text();
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error("Facebook token extension returned a non-JSON response.");
+  }
+
+  if (!response.ok || typeof data.access_token !== "string") {
+    const providerMessage =
+      (typeof data.error === "object" && data.error !== null &&
+        typeof (data.error as Record<string, unknown>).message === "string")
+        ? String((data.error as Record<string, unknown>).message)
+        : `HTTP ${response.status}`;
+    throw new Error(`Facebook could not issue a long-lived user token: ${providerMessage.slice(0, 180)}`);
+  }
+
+  return {
+    access_token: data.access_token,
+    expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
   };
 }
 
