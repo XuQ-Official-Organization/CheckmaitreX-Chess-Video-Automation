@@ -93,27 +93,25 @@ function candidateSchedules(now: Date, graceMinutes: number) {
   // Only recover slots from the current Manila date. The existing render
   // Worker assigns the current Manila date when /api/jobs is called.
   const date = manilaDateParts(now);
-  {
-    const scheduleDate = [
+  const scheduleDate = [
       date.year,
       String(date.month + 1).padStart(2, "0"),
       String(date.day).padStart(2, "0"),
     ].join("-");
 
-    for (const slot of SLOTS) {
-      const targetUtcMs = scheduledUtcMs(date, slot);
-      const elapsedMs = now.getTime() - targetUtcMs;
-      if (
-        elapsedMs >= graceMinutes * 60 * 1000 &&
-        elapsedMs <= MAX_RECOVERY_AGE_MS
-      ) {
-        candidates.push({
-          slot: slot.slot,
-          targetUtcMs,
-          scheduleDate,
-          key: `${scheduleDate}:slot-${slot.slot}`,
-        });
-      }
+  for (const slot of SLOTS) {
+    const targetUtcMs = scheduledUtcMs(date, slot);
+    const elapsedMs = now.getTime() - targetUtcMs;
+    if (
+      elapsedMs >= graceMinutes * 60 * 1000 &&
+      elapsedMs <= MAX_RECOVERY_AGE_MS
+    ) {
+      candidates.push({
+        slot: slot.slot,
+        targetUtcMs,
+        scheduleDate,
+        key: `${scheduleDate}:slot-${slot.slot}`,
+      });
     }
   }
 
