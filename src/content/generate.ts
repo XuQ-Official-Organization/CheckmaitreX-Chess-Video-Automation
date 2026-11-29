@@ -116,6 +116,81 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[]):NarrationSegment
   return out.length<MIN_SEGMENTS?null:out;
 }
 
+function validatePlan(raw: RawPlan, targetSeconds: number): string | null {
+  if (typeof raw.title !== "string" || raw.title.trim().length < 8 || raw.title.trim().length > 60) {
+    return "title must contain 8 to 60 characters";
+  }
+  if (typeof raw.subtitle !== "string" || raw.subtitle.trim().length < 8 || raw.subtitle.trim().length > 90) {
+    return "subtitle must contain 8 to 90 characters";
+  }
+  if (!Array.isArray(raw.cast) || raw.cast.length < 1 || raw.cast.length > 6) {
+    return "cast must contain 1 to 6 characters";
+  }
+  const ids = new Set<string>();
+  for (const item of raw.cast) {
+    if (!item || typeof item !== "object") return "each cast member must be an object";
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.id !== "string" || !/^[a-z0-9_-]{1,24}$/i.test(rec.id.trim())) return "cast member has an invalid id";
+    const id = rec.id.trim().toLowerCase();
+    if (ids.has(id)) return `duplicate cast id: ${id}`;
+    ids.add(id);
+    if (typeof rec.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(rec.color)) return `cast member ${id} has an invalid color`;
+    const height = Number(rec.height);
+    if (!Number.isFinite(height) || height < 0.65 || height > 1.5) return `cast member ${id} has an invalid height`;
+  }
+  if (!Array.isArray(raw.segments) || raw.segments.length < MIN_SEGMENTS || raw.segments.length > MAX_SEGMENTS) {
+    return `segments must contain ${MIN_SEGMENTS} to ${MAX_SEGMENTS} items`;
+  }
+  let words = 0;
+  const environments = new Set<string>();
+  const shots = new Set<string>();
+  for (let i = 0; i < raw.segments.length; i += 1) {
+    const item = raw.segments[i];
+    if (!item || typeof item !== "object") return `segment ${i + 1} must be an object`;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.text !== "string" || rec.text.trim().length < 20 || rec.text.trim().length > 500) {
+      return `segment ${i + 1} narration must contain 20 to 500 characters`;
+    }
+    words += rec.text.trim().split(/\\s+/).length;
+    if (typeof rec.environment !== "string" || !(ENVIRONMENTS as readonly string[]).includes(rec.environment)) {
+      return `segment ${i + 1} has an invalid or missing environment`;
+    }
+    environments.add(rec.environment);
+    if (!rec.camera || typeof rec.camera !== "object") return `segment ${i + 1} is missing camera direction`;
+    const camera = rec.camera as Record<string, unknown>;
+    if (typeof camera.shot !== "string" || !(SHOTS as readonly string[]).includes(camera.shot)) {
+      return `segment ${i + 1} has an invalid camera shot`;
+    }
+    const focus = Number(camera.focus);
+    if (!Number.isFinite(focus) || focus < 0.15 || focus > 0.85) return `segment ${i + 1} has invalid camera focus`;
+    shots.add(camera.shot);
+    if (!Array.isArray(rec.actors) || rec.actors.length < 1 || rec.actors.length > MAX_ACTORS) {
+      return `segment ${i + 1} must contain 1 to ${MAX_ACTORS} actors`;
+    }
+    for (const actor of rec.actors) {
+      if (!actor || typeof actor !== "object") return `segment ${i + 1} contains an invalid actor`;
+      const a = actor as Record<string, unknown>;
+      if (typeof a.id !== "string" || !ids.has(a.id)) return `segment ${i + 1} references an unknown character`;
+      const x = Number(a.x);
+      if (!Number.isFinite(x) || x < 0.1 || x > 0.9) return `segment ${i + 1} has invalid actor placement`;
+      if (!(POSES as readonly string[]).includes(String(a.pose))) return `segment ${i + 1} has invalid actor pose`;
+      if (!(ARMS as readonly string[]).includes(String(a.arms))) return `segment ${i + 1} has invalid actor arms`;
+      if (!(MOTIONS as readonly string[]).includes(String(a.motion))) return `segment ${i + 1} has invalid actor motion`;
+      if (!(FACES as readonly string[]).includes(String(a.face))) return `segment ${i + 1} has invalid actor facing`;
+    }
+    if (!Array.isArray(rec.props) || rec.props.length > MAX_PROPS ||
+        rec.props.some((p) => typeof p !== "string" || !(PROPS as readonly string[]).includes(p))) {
+      return `segment ${i + 1} has invalid props`;
+    }
+  }
+  const minWords = Math.round(targetSeconds * 1.8);
+  const maxWords = Math.round(targetSeconds * 3.4);
+  if (words < minWords || words > maxWords) return `narration word count ${words} is outside the expected range ${minWords}-${maxWords}`;
+  if (environments.size < 2) return "storyboard must use at least two story-appropriate environments";
+  if (shots.size < 2) return "storyboard must use at least two meaningful camera shot types";
+  return null;
+}
+
 function buildPrompt(opts:GenerateOptions):string {
   const minWords=Math.round(opts.targetSeconds*2.2),maxWords=Math.round(opts.targetSeconds*3.0);
   return `You are the writer, storyboard artist and animation director for a daily chess storytelling channel.
@@ -172,7 +247,7 @@ const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;prop
 {text:"For years afterward, people argued about who he was. Nobody ever proved it.",actors:[{x:0.5,pose:"stand",arms:"crossed",motion:"still",face:"right"}],props:["bubble"]},
 ];
 
-function fallbackContent():GeneratedContent {
+function fallbackContent(attempts: number):GeneratedContent {
   const cast:StoryCharacter[]=[{id:"hero",color:"#f6821f",height:1},{id:"rival",color:"#4a9eda",height:1.05}];
   return {title:"The man who walked out",subtitle:"A chess story with no name attached",
     topicKey:"the-man-who-walked-out",cast,
@@ -180,7 +255,7 @@ function fallbackContent():GeneratedContent {
       actors:s.actors.map((a,j)=>({...a,id:j===0?"hero":"rival"})),
       props:s.props,environment:i<4?"hall":i<12?"arena":"street",
       camera:{shot:i%4===0?"wide":i%4===1?"medium":"two",focus:.5}})),
-    contentSource:"fallback",attempts:0};
+    contentSource:"fallback",attempts};
 }
 
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
@@ -200,8 +275,9 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
       raw=extractJson(res?.response??"");
     }catch(err){feedback=`the model call failed (${(err as Error).message})`;continue;}
     if(!raw){feedback="your reply was not parseable JSON";continue;}
+    const validationError = validatePlan(raw, opts.targetSeconds);
+    if (validationError) { feedback = validationError; continue; }
     const title=typeof raw.title==="string"?raw.title.trim():"";
-    if(!title||title.length>90){feedback="title missing or longer than 90 characters";continue;}
     const near=closest(title,opts.recentTitles);
     if(near.score>=SIMILARITY_LIMIT){
       feedback=`title "${title}" is too close to the already-published "${near.title}"`;continue;
@@ -209,10 +285,10 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     const cast=normalizeCast(raw.cast);
     const segments=normalizeSegments(raw.segments,cast);
     if(!segments){feedback=`segments must be ${MIN_SEGMENTS} to ${MAX_SEGMENTS} objects with a text field`;continue;}
-    const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim().slice(0,120):"";
+    const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim(): "";
     return {title,subtitle,topicKey:slugify(title),cast,segments,
       contentSource:"llm",attempts:attempt+1};
   }
   console.warn(`generate: falling back after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  return fallbackContent();
+  return fallbackContent(MAX_ATTEMPTS);
 }
