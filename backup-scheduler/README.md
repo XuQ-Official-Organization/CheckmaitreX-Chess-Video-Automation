@@ -7,7 +7,7 @@ This is a separate Cloudflare Worker project. It does not replace or modify the 
 
 - Runs a monitor every five minutes.
 - Checks the four Manila schedule windows (06:05, 12:05, 21:05, 22:05).
-- Waits at least 20 minutes after the expected GitHub schedule.
+- Waits at least 20 minutes after the expected GitHub schedule and only recovers within the same Manila date (up to 3.5 hours after the slot).
 - Looks for a matching GitHub Actions run with event `schedule` on the configured branch.
 - If no primary scheduled run exists, dispatches the existing `render.yml` workflow with the matching slot input.
 - Uses one separate SQLite-backed Durable Object per date/slot as a persistent dispatch guard.
