@@ -93,7 +93,7 @@ async function refreshToken(
 
 export function needsReauthorization(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked/i.test(message);
+  return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked|reauthorization is required|reauthorization_required/i.test(message);
 }
 
 async function markConnectionHealthy(env: Env, platform: string): Promise<void> {
