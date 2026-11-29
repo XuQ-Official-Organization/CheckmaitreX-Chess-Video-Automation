@@ -86,12 +86,13 @@ def publish_instagram(account, video, path):
     )
     created = create.json()
     container_id = created.get("id")
-    upload_uri = created.get("uri")
-    if create.status_code >= 400 or not container_id or not upload_uri:
+    if create.status_code >= 400 or not container_id:
         error = (created.get("error") or {}).get("message")
         fail(error or f"Instagram container creation returned HTTP {create.status_code}")
 
     # 2) Send the MP4 bytes directly from the GitHub Actions runner.
+    # Meta documents this rupload path; no public URL or object storage is used.
+    upload_uri = f"https://rupload.facebook.com/ig-api-upload/v27.0/{container_id}"
     with open(path, "rb") as handle:
         upload = requests.post(
             upload_uri,
@@ -115,7 +116,7 @@ def publish_instagram(account, video, path):
 
     # 3) Wait for Meta to finish processing before publishing.
     status_data = {}
-    for attempt in range(5):
+    for attempt in range(6):
         status = requests.get(
             f"{GRAPH}/{container_id}",
             params={"fields": "status_code,status", "access_token": token},
@@ -129,7 +130,7 @@ def publish_instagram(account, video, path):
             break
         if state in ("ERROR", "EXPIRED"):
             fail(f"Instagram container processing ended with {state}: {status_data.get('status', '')}")
-        if attempt < 4:
+        if attempt < 5:
             time.sleep(60)
     else:
         fail(f"Instagram container did not reach FINISHED within five minutes: {status_data.get('status_code', 'unknown')}")
