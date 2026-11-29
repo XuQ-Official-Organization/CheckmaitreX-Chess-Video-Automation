@@ -3,13 +3,17 @@
   "name": "chess-video-backup-scheduler",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": false,
   "observability": {
     "enabled": true
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": [
+      "*/5 * * * *"
+    ]
   },
   "durable_objects": {
     "bindings": [
@@ -31,5 +35,13 @@
     "GITHUB_BRANCH": "main",
     "WORKFLOW_FILE": "render.yml",
     "GRACE_MINUTES": "20"
-  }
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "DispatchGuard"
+      ]
+    }
+  ]
 }
