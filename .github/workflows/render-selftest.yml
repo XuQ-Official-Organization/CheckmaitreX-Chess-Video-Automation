@@ -78,12 +78,30 @@ jobs:
           from pathlib import Path
 
           result = json.loads(Path("result.json").read_text())
+          if result.get("fps") != 30:
+              raise SystemExit(f"Expected 30 FPS, got {result.get('fps')}")
+          if result.get("quality", {}).get("status") != "PASS":
+              raise SystemExit("Renderer quality gate did not PASS")
           required = ["landscape", "vertical"]
           for key in required:
               path = Path(result["files"][key])
               if not path.is_file() or path.stat().st_size == 0:
                   raise SystemExit(f"Missing or empty render: {key} ({path})")
               print(f"{key}: {path.stat().st_size} bytes")
+              import subprocess
+              meta = json.loads(subprocess.check_output([
+                  "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)
+              ], text=True))
+              video = next((s for s in meta["streams"] if s.get("codec_type") == "video"), None)
+              audio = next((s for s in meta["streams"] if s.get("codec_type") == "audio"), None)
+              expected = (1920, 1080) if key == "landscape" else (1080, 1920)
+              if not video or (video.get("width"), video.get("height")) != expected:
+                  raise SystemExit(f"Incorrect dimensions for {key}")
+              if not audio:
+                  raise SystemExit(f"Missing audio stream for {key}")
+              numerator, denominator = map(int, video.get("avg_frame_rate", "0/1").split("/"))
+              if denominator == 0 or numerator / denominator != 30:
+                  raise SystemExit(f"Incorrect FPS for {key}")
 
           short = result["files"].get("verticalShort")
           if not short:
