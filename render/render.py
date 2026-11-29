@@ -8,7 +8,7 @@ from scenes import draw_stage
 from environments import draw_environment,camera_box
 
 BG=(11,13,16); FG=(230,232,235); MUTED=(139,152,165); ACCENT=(246,130,31)
-TRACK=(30,35,41); BAND=(8,10,13); DEFAULT_FPS=30; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
+TRACK=(30,35,41); BAND=(8,10,13); DEFAULT_FPS=30; MIN_VIDEO_DURATION=60.0; MAX_VIDEO_DURATION=180.0; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
 FONTS={False:["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"],
 True:["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]}
 LAYOUT={"landscape":{"size":(1920,1080),"margin":90,"brand_y":40,"brand_size":24,"band_y":.74,"body_size":44,"body_lines":3,"title_size":78,"sub_size":34},
@@ -155,6 +155,8 @@ def main():
     render_video("landscape",payload,durations,audio,landscape,work,"l",fps)
     render_video("vertical",payload,durations,audio,vertical,work,"v",fps)
     total=probe(landscape)
+    if total < MIN_VIDEO_DURATION or total > MAX_VIDEO_DURATION:
+        raise RuntimeError(f"Video duration must be between 1 and 3 minutes; got {total:.2f}s")
     landscape_meta=verify_video(landscape,(1920,1080),fps,total)
     vertical_meta=verify_video(vertical,(1080,1920),fps,total)
     short=None; limit=float(payload.get("verticalShortMaxSec") or 175)
