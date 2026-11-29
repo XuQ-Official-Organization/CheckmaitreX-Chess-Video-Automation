@@ -264,6 +264,10 @@ PUBLISHERS = {
 }
 
 
+def x_publishing_enabled():
+    return os.environ.get("X_PUBLISH_ENABLED", "").strip().lower() == "true"
+
+
 def selected_publishers():
     requested = os.environ.get("PUBLISH_ONLY", "all").strip().lower()
     if requested == "all":
@@ -299,6 +303,14 @@ def main():
                 "platform": platform,
                 "status": "skipped",
                 "error": "TikTok Direct Post is paused until creator settings and explicit per-post consent are implemented.",
+            })
+            continue
+
+        if platform == "x" and not x_publishing_enabled():
+            posts.append({
+                "platform": platform,
+                "status": "skipped",
+                "error": "X publishing is disabled until API usage and budget are explicitly approved.",
             })
             continue
 

@@ -5,7 +5,10 @@ interface AccountRow {
   platform: string;
   account_name: string | null;
   connected_at: string;
-  expires_at: string | null;
+  refresh_token: string | null;
+  token_status: string | null;
+  last_refreshed_at: string | null;
+  last_error: string | null;
 }
 
 const STYLE = `
@@ -41,7 +44,9 @@ export async function renderConnectPage(
   token: string | null,
 ): Promise<Response> {
   const rows = await env.DB.prepare(
-    "SELECT platform, account_name, connected_at, expires_at FROM social_accounts",
+    `SELECT platform, account_name, connected_at, refresh_token, token_status,
+            last_refreshed_at, last_error
+     FROM social_accounts`,
   ).all<AccountRow>();
 
   const connected = new Map<string, AccountRow>();
@@ -51,14 +56,29 @@ export async function renderConnectPage(
 
   const cards = PLATFORMS.map((platform) => {
     const account = connected.get(platform.id);
+    const tokenStatus = account?.token_status ?? "connected";
+    const needsReconnect = tokenStatus === "reauthorization_required";
+    const hasRefreshToken = Boolean(account?.refresh_token);
     const status = account
-      ? `<span class="badge on">connected</span>`
+      ? needsReconnect
+        ? `<span class="badge off">reauthorization required</span>`
+        : tokenStatus === "refresh_error"
+          ? `<span class="badge off">refresh issue</span>`
+          : tokenStatus === "check_required"
+            ? `<span class="badge off">connection check required</span>`
+            : `<span class="badge on">connected</span>`
       : `<span class="badge off">not connected</span>`;
 
+    const lifecycle = platform.id === "facebook"
+      ? "Facebook validates the Page token when publishing; Meta may still revoke it."
+      : hasRefreshToken
+        ? "Access token renews automatically while the provider refresh token remains valid."
+        : "No refresh token is stored; reconnect may be required when this token expires.";
     const detail = account
-      ? `<div class="meta">${esc(account.account_name ?? platform.id)} · since ${esc(account.connected_at.slice(0, 10))}${
-          account.expires_at ? ` · expires ${esc(account.expires_at.slice(0, 10))}` : ""
-        }</div>`
+      ? `<div class="meta">${esc(account.account_name ?? platform.id)} · since ${esc(account.connected_at.slice(0, 10))}</div>
+         <div class="meta">${esc(lifecycle)}</div>
+         ${account.last_refreshed_at ? `<div class="meta">Last token refresh: ${esc(account.last_refreshed_at.slice(0, 10))}</div>` : ""}
+         ${account.last_error ? `<div class="meta">${esc(account.last_error)}</div>` : ""}`
       : `<div class="meta">${esc(platform.notes)}</div>`;
 
     const action = account
