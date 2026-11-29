@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Render story-specific environments, consistent cast, camera moves and transitions."""
 import base64,json,os,shutil,subprocess,sys
+from fractions import Fraction
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from scenes import draw_stage
 from environments import draw_environment,camera_box
 
 BG=(11,13,16); FG=(230,232,235); MUTED=(139,152,165); ACCENT=(246,130,31)
-TRACK=(30,35,41); BAND=(8,10,13); FPS=20; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
+TRACK=(30,35,41); BAND=(8,10,13); DEFAULT_FPS=30; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
 FONTS={False:["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"],
 True:["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]}
 LAYOUT={"landscape":{"size":(1920,1080),"margin":90,"brand_y":40,"brand_size":24,"band_y":.74,"body_size":44,"body_lines":3,"title_size":78,"sub_size":34},
@@ -19,6 +20,22 @@ def run(args):
     return result
 def probe(path):
     return float(run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",str(path)]).stdout.strip())
+def verify_video(path, expected_size, expected_fps, expected_duration=None):
+    data=json.loads(run(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)]).stdout)
+    video=next((s for s in data.get("streams",[]) if s.get("codec_type")=="video"),None)
+    audio=next((s for s in data.get("streams",[]) if s.get("codec_type")=="audio"),None)
+    if not video: raise RuntimeError(f"{path}: missing video stream")
+    if not audio: raise RuntimeError(f"{path}: missing audio stream")
+    actual_size=(int(video.get("width",0)),int(video.get("height",0)))
+    if actual_size != expected_size: raise RuntimeError(f"{path}: expected {expected_size}, got {actual_size}")
+    rate=Fraction(video.get("avg_frame_rate","0/1"))
+    actual_fps=float(rate)
+    if abs(actual_fps-expected_fps)>0.05: raise RuntimeError(f"{path}: expected {expected_fps} FPS, got {actual_fps:.3f}")
+    duration=float(data["format"]["duration"])
+    if expected_duration is not None and abs(duration-expected_duration)>0.75:
+        raise RuntimeError(f"{path}: duration differs from audio timeline by {abs(duration-expected_duration):.2f}s")
+    if Path(path).stat().st_size <= 0: raise RuntimeError(f"{path}: empty output")
+    return {"width":actual_size[0],"height":actual_size[1],"fps":round(actual_fps,3),"durationSec":round(duration,2),"audio":True}
 def font(size,bold=False):
     for path in FONTS[bold]:
         if os.path.exists(path): return ImageFont.truetype(path,size)
@@ -88,16 +105,16 @@ def build_audio(payload,work):
     track=work/"audio"/"track.wav"
     run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(listing),"-c:a","pcm_s16le",str(track)])
     return track
-def render_video(orientation,payload,durations,audio,output,work,tag):
+def render_video(orientation,payload,durations,audio,output,work,tag,fps):
     cfg=LAYOUT[orientation]; W,H=cfg["size"]; err=work/f"ffmpeg_{tag}.log"
     cast={item["id"]:item for item in payload.get("cast",[]) if isinstance(item,dict) and isinstance(item.get("id"),str)}
     with open(err,"wb") as log:
-        proc=subprocess.Popen(["ffmpeg","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),"-i","-","-i",str(audio),"-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-ar","44100","-ac","2","-shortest","-movflags","+faststart",str(output)],stdin=subprocess.PIPE,stderr=log)
+        proc=subprocess.Popen(["ffmpeg","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(fps),"-i","-","-i",str(audio),"-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-ar","44100","-ac","2","-shortest","-movflags","+faststart",str(output)],stdin=subprocess.PIPE,stderr=log)
         try:
             def emit(img): proc.stdin.write(img.tobytes())
             title=title_card(orientation,payload)
-            for _ in range(int(LEAD_IN*FPS)): emit(title)
-            total=len(payload["segments"]); previous=None; fade_frames=max(1,int(.45*FPS))
+            for _ in range(int(LEAD_IN*fps)): emit(title)
+            total=len(payload["segments"]); previous=None; fade_frames=max(1,int(.45*fps))
             for i,segment in enumerate(payload["segments"]):
                 frames=max(1,int(round((durations[i]+GAP)*FPS))); first=None; last=None
                 for f in range(frames):
@@ -109,8 +126,8 @@ def render_video(orientation,payload,durations,audio,output,work,tag):
                     emit(current); last=current
                 previous=last
             outro=outro_card(orientation,payload)
-            for f in range(int(TAIL*FPS)):
-                frame=Image.blend(previous,outro,min(1,(f+1)/max(1,int(.5*FPS)))) if f<int(.5*FPS) else outro
+            for f in range(int(TAIL*fps)):
+                frame=Image.blend(previous,outro,min(1,(f+1)/max(1,int(.5*fps)))) if f<int(.5*FPS) else outro
                 emit(frame)
             proc.stdin.close(); code=proc.wait()
         except Exception:
@@ -121,7 +138,10 @@ def trim(source,output,seconds):
     run(["ffmpeg","-y","-i",str(source),"-t",f"{seconds:.3f}","-c:v","libx264","-preset","veryfast","-crf","23","-c:a","aac","-b:a","128k","-movflags","+faststart",str(output)])
 def main():
     pp=Path(sys.argv[1] if len(sys.argv)>1 else "payload.json"); rp=Path(sys.argv[2] if len(sys.argv)>2 else "result.json")
-    payload=json.loads(pp.read_text()); work=Path("work")
+    payload=json.loads(pp.read_text())
+    fps=int(payload.get("fps") or DEFAULT_FPS)
+    if fps < 15 or fps > 60: raise RuntimeError(f"fps must be between 15 and 60, got {fps}")
+    work=Path("work")
     if work.exists(): shutil.rmtree(work)
     (work/"audio").mkdir(parents=True); segments=payload["segments"]
     if not segments: raise RuntimeError("payload has no segments")
@@ -132,13 +152,22 @@ def main():
         run(["ffmpeg","-y","-i",str(mp3),"-ar","44100","-ac","1","-c:a","pcm_s16le",str(wav)])
         durations.append(probe(wav))
     audio=build_audio(payload,work); landscape=work/"landscape.mp4"; vertical=work/"vertical.mp4"
-    render_video("landscape",payload,durations,audio,landscape,work,"l")
-    render_video("vertical",payload,durations,audio,vertical,work,"v")
-    total=probe(landscape); short=None; limit=float(payload.get("verticalShortMaxSec") or 175)
-    if total>limit: short=work/"vertical_short.mp4"; trim(vertical,short,limit)
+    render_video("landscape",payload,durations,audio,landscape,work,"l",fps)
+    render_video("vertical",payload,durations,audio,vertical,work,"v",fps)
+    total=probe(landscape)
+    landscape_meta=verify_video(landscape,(1920,1080),fps,total)
+    vertical_meta=verify_video(vertical,(1080,1920),fps,total)
+    short=None; limit=float(payload.get("verticalShortMaxSec") or 175)
+    if total>limit:
+        short=work/"vertical_short.mp4"
+        trim(vertical,short,limit)
+        short_meta=verify_video(short,(1080,1920),fps)
+        if short_meta["durationSec"] > limit + 0.5: raise RuntimeError("vertical short exceeds configured duration limit")
+    else:
+        short_meta=None
     size=landscape.stat().st_size+vertical.stat().st_size+(short.stat().st_size if short else 0)
     result={"variants":{"landscape":"landscape.mp4","vertical":"vertical.mp4","verticalShort":"vertical_short.mp4" if short else None},
       "files":{"landscape":str(landscape.resolve()),"vertical":str(vertical.resolve()),"verticalShort":str(short.resolve()) if short else None},
-      "durationSec":round(total,2),"sizeBytes":size,"segmentCount":len(segments)}
+      "durationSec":round(total,2),"sizeBytes":size,"segmentCount":len(segments),\n      "fps":fps,"quality":{"status":"PASS","landscape":landscape_meta,"vertical":vertical_meta,"verticalShort":short_meta}}
     rp.write_text(json.dumps(result,indent=2)); print(json.dumps(result,indent=2))
 if __name__=="__main__": main()
