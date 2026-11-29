@@ -165,15 +165,14 @@ async function hasPrimaryScheduledRun(
   const earliestAcceptedMs = targetUtcMs - 3 * 60 * 1000;
   return (body.workflow_runs ?? []).some((run) => {
     const createdMs = Date.parse(run.created_at);
+    const workflowPath = run.path.split("@")[0];
     return (
       run.event === "schedule" &&
-      run.path.endsWith(`/.github/workflows/${env.WORKFLOW_FILE}`) ||
-      (run.event === "schedule" &&
-        run.path === `.github/workflows/${env.WORKFLOW_FILE}` &&
-        run.head_branch === env.GITHUB_BRANCH &&
-        Number.isFinite(createdMs) &&
-        createdMs >= earliestAcceptedMs &&
-        createdMs <= now.getTime())
+      workflowPath === `.github/workflows/${env.WORKFLOW_FILE}` &&
+      run.head_branch === env.GITHUB_BRANCH &&
+      Number.isFinite(createdMs) &&
+      createdMs >= earliestAcceptedMs &&
+      createdMs <= now.getTime()
     );
   });
 }
@@ -305,7 +304,8 @@ export class DispatchGuard {
         await txn.put<GuardRecord>(body.key!, {
           ...record,
           status: body.action,
-          expiresAt: Number.MAX_SAFE_INTEGER,
+          // Keep one compact idempotency marker per slot for 45 days.
+          expiresAt: now + 45 * 24 * 60 * 60 * 1000,
           updatedAt: new Date(now).toISOString(),
         });
         return { claimed: true };
