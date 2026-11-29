@@ -69,6 +69,7 @@ export default {
             "/api/jobs/:id/complete",
             "/api/jobs/:id/fail",
             "/api/accounts",
+            "/api/accounts/refresh",
             "/api/posts",
             "/jobs",
             "/videos",
@@ -147,7 +148,19 @@ export default {
         return json(rows.results ?? []);
       }
 
+      // Read-only account metadata. Never expose decrypted credentials on GET.
       if (path === "/api/accounts" && method === "GET") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const rows = await env.DB.prepare(
+          `SELECT platform, account_name, external_id, connected_at, token_status,
+                  last_refreshed_at, last_error
+           FROM social_accounts ORDER BY platform`,
+        ).all();
+        return json(rows.results ?? []);
+      }
+
+      // Token refresh changes provider and database state, so it is POST-only.
+      if (path === "/api/accounts/refresh" && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         return json(await getPublishAccounts(env));
       }
