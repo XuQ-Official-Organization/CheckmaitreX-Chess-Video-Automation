@@ -96,6 +96,33 @@ export function needsReauthorization(error: unknown): boolean {
   return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked|reauthorization is required|reauthorization_required/i.test(message);
 }
 
+const REFRESH_LOCK_SECONDS = 45;
+
+async function acquireRefreshLock(env: Env, platform: string): Promise<string | null> {
+  const lockId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const until = new Date(Date.now() + REFRESH_LOCK_SECONDS * 1000).toISOString();
+  const result = await env.DB.prepare(
+    `UPDATE social_accounts
+     SET refresh_lock_id = ?, refresh_lock_until = ?
+     WHERE platform = ?
+       AND (refresh_lock_until IS NULL OR refresh_lock_until < ?)`,
+  )
+    .bind(lockId, until, platform, now)
+    .run();
+  return result.meta.changes === 1 ? lockId : null;
+}
+
+async function releaseRefreshLock(env: Env, platform: string, lockId: string): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE social_accounts
+     SET refresh_lock_id = NULL, refresh_lock_until = NULL
+     WHERE platform = ? AND refresh_lock_id = ?`,
+  )
+    .bind(platform, lockId)
+    .run();
+}
+
 async function markConnectionHealthy(env: Env, platform: string): Promise<void> {
   await env.DB.prepare(
     "UPDATE social_accounts SET token_status = 'connected', last_error = NULL WHERE platform = ?",
@@ -169,40 +196,101 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
     throw new Error("No refresh token is stored; reconnect this account.");
   }
 
-  const storedRefreshToken = await decryptToken(passphrase, row.refresh_token);
-  const refreshed = await refreshToken(env, row.platform, storedRefreshToken);
-  accessToken = refreshed.access_token;
+  const lockId = await acquireRefreshLock(env, row.platform);
+  if (!lockId) {
+    // Another request may already be refreshing this account. Re-read once;
+    // if its refreshed access token is now valid, use it instead of racing.
+    const latest = await env.DB.prepare(
+      `SELECT platform, account_name, external_id, access_token, refresh_token,
+              expires_at, refresh_expires_at, extra
+       FROM social_accounts WHERE platform = ?`,
+    ).bind(row.platform).first<StoredAccount>();
+    if (latest?.expires_at && Date.parse(latest.expires_at) > Date.now() + 60_000) {
+      const latestToken = await decryptToken(passphrase, latest.access_token);
+      return {
+        access_token: latestToken,
+        external_id: latest.external_id,
+        extra: latest.extra ? JSON.parse(latest.extra) : {},
+      };
+    }
+    throw new Error("Token refresh is already in progress; retry this account shortly.");
+  }
 
-  const encryptedAccess = await encryptToken(passphrase, refreshed.access_token);
-  // TikTok rotates refresh tokens on every successful refresh. Persist the
-  // replacement atomically with the new access token.
-  const encryptedRefresh = refreshed.refresh_token
-    ? await encryptToken(passphrase, refreshed.refresh_token)
-    : row.refresh_token;
-  const now = Date.now();
-  const nextExpiry = refreshed.expires_in
-    ? new Date(now + refreshed.expires_in * 1000).toISOString()
-    : row.expires_at;
-  const nextRefreshExpiry = refreshed.refresh_expires_in
-    ? new Date(now + refreshed.refresh_expires_in * 1000).toISOString()
-    : row.refresh_expires_at;
+  try {
+    // Re-read after taking the lock. A previous request may have refreshed
+    // between the initial account query and lock acquisition.
+    const latest = await env.DB.prepare(
+      `SELECT platform, account_name, external_id, access_token, refresh_token,
+              expires_at, refresh_expires_at, extra
+       FROM social_accounts WHERE platform = ? AND refresh_lock_id = ?`,
+    ).bind(row.platform, lockId).first<StoredAccount>();
+    if (!latest) throw new Error("Unable to confirm token refresh lock.");
 
-  await env.DB.prepare(
-    `UPDATE social_accounts
-     SET access_token = ?, refresh_token = ?, expires_at = ?,
-         refresh_expires_at = ?, token_status = 'connected',
-         last_refreshed_at = ?, last_error = NULL
-     WHERE platform = ?`,
-  )
-    .bind(
-      encryptedAccess,
-      encryptedRefresh,
-      nextExpiry,
-      nextRefreshExpiry,
-      new Date(now).toISOString(),
-      row.platform,
+    if (latest.expires_at && Date.parse(latest.expires_at) > Date.now() + 5 * 60 * 1000) {
+      const latestToken = await decryptToken(passphrase, latest.access_token);
+      await markConnectionHealthy(env, row.platform);
+      return {
+        access_token: latestToken,
+        external_id: latest.external_id,
+        extra: latest.extra ? JSON.parse(latest.extra) : {},
+      };
+    }
+
+    if (!latest.refresh_token) {
+      throw new Error("No refresh token is stored; reconnect this account.");
+    }
+    if (latest.refresh_expires_at) {
+      const refreshExpiresAt = Date.parse(latest.refresh_expires_at);
+      if (!Number.isFinite(refreshExpiresAt) || refreshExpiresAt <= Date.now()) {
+        throw new Error("Refresh token expired; reauthorization is required.");
+      }
+    }
+
+    const currentRefreshToken = await decryptToken(passphrase, latest.refresh_token);
+    const refreshed = await refreshToken(env, latest.platform, currentRefreshToken);
+    const encryptedAccess = await encryptToken(passphrase, refreshed.access_token);
+    // Persist rotated refresh token and access token in one conditional write.
+    const encryptedRefresh = refreshed.refresh_token
+      ? await encryptToken(passphrase, refreshed.refresh_token)
+      : latest.refresh_token;
+    const now = Date.now();
+    const nextExpiry = refreshed.expires_in
+      ? new Date(now + refreshed.expires_in * 1000).toISOString()
+      : latest.expires_at;
+    const nextRefreshExpiry = refreshed.refresh_expires_in
+      ? new Date(now + refreshed.refresh_expires_in * 1000).toISOString()
+      : latest.refresh_expires_at;
+
+    const saved = await env.DB.prepare(
+      `UPDATE social_accounts
+       SET access_token = ?, refresh_token = ?, expires_at = ?,
+           refresh_expires_at = ?, token_status = 'connected',
+           last_refreshed_at = ?, last_error = NULL
+       WHERE platform = ? AND refresh_lock_id = ?`,
     )
-    .run();
+      .bind(
+        encryptedAccess,
+        encryptedRefresh,
+        nextExpiry,
+        nextRefreshExpiry,
+        new Date(now).toISOString(),
+        latest.platform,
+        lockId,
+      )
+      .run();
+    if (saved.meta.changes !== 1) {
+      throw new Error("Token refresh lock was lost before the refreshed credentials could be saved.");
+    }
+
+    accessToken = refreshed.access_token;
+    return {
+      access_token: accessToken,
+      external_id: latest.external_id,
+      extra: latest.extra ? JSON.parse(latest.extra) : {},
+    };
+  } finally {
+    await releaseRefreshLock(env, row.platform, lockId);
+  }
 
   return {
     access_token: accessToken,
