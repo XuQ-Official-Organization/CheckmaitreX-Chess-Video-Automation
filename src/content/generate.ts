@@ -130,7 +130,7 @@ function validatePlan(raw: RawPlan, targetSeconds: number): string | null {
   for (const item of raw.cast) {
     if (!item || typeof item !== "object") return "each cast member must be an object";
     const rec = item as Record<string, unknown>;
-    if (typeof rec.id !== "string" || !/^[a-z0-9_-]{1,24}$/i.test(rec.id.trim())) return "cast member has an invalid id";
+    if (typeof rec.id !== "string" || !/^[a-z0-9_-]{1,24}$/.test(rec.id.trim())) return "cast member has an invalid id";
     const id = rec.id.trim().toLowerCase();
     if (ids.has(id)) return `duplicate cast id: ${id}`;
     ids.add(id);
@@ -151,7 +151,7 @@ function validatePlan(raw: RawPlan, targetSeconds: number): string | null {
     if (typeof rec.text !== "string" || rec.text.trim().length < 20 || rec.text.trim().length > 500) {
       return `segment ${i + 1} narration must contain 20 to 500 characters`;
     }
-    words += rec.text.trim().split(/\\s+/).length;
+    words += rec.text.trim().split(/\s+/).length;
     if (typeof rec.environment !== "string" || !(ENVIRONMENTS as readonly string[]).includes(rec.environment)) {
       return `segment ${i + 1} has an invalid or missing environment`;
     }
@@ -170,7 +170,7 @@ function validatePlan(raw: RawPlan, targetSeconds: number): string | null {
     for (const actor of rec.actors) {
       if (!actor || typeof actor !== "object") return `segment ${i + 1} contains an invalid actor`;
       const a = actor as Record<string, unknown>;
-      if (typeof a.id !== "string" || !ids.has(a.id)) return `segment ${i + 1} references an unknown character`;
+      if (typeof a.id !== "string" || !ids.has(a.id.toLowerCase())) return `segment ${i + 1} references an unknown character`;
       const x = Number(a.x);
       if (!Number.isFinite(x) || x < 0.1 || x > 0.9) return `segment ${i + 1} has invalid actor placement`;
       if (!(POSES as readonly string[]).includes(String(a.pose))) return `segment ${i + 1} has invalid actor pose`;
