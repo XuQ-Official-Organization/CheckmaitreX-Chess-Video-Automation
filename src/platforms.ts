@@ -31,7 +31,7 @@ export const PLATFORMS: PlatformMeta[] = [
     clientIdEnv: "META_APP_ID",
     clientSecretEnv: "META_APP_SECRET",
     configId: "1143637301779565",
-    notes: "Uses Facebook Login for Business with a system-user access-token configuration. Needs a Page, not a personal profile.",
+    notes: "Uses Facebook Login for Business and stores the selected Page token. Meta may revoke tokens; a missing expiry does not guarantee permanent validity.",
   },
   {
     id: "tiktok",
