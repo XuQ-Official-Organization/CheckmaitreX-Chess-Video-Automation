@@ -1,4 +1,5 @@
-import { needsReauthorization } from "../src/token-refresh.js";
+import { acquireRefreshLock, needsReauthorization, releaseRefreshLock } from "../src/token-refresh.js";
+import type { Env } from "../src/types.js";
 
 function assert(actual: boolean, expected: boolean, label: string): void {
   if (actual !== expected) {
@@ -33,3 +34,58 @@ assert(
 );
 
 console.log("Token lifecycle classification tests passed.");
+
+class RefreshLockDatabase {
+  lockId: string | null = null;
+  lockUntil: string | null = null;
+
+  prepare(sql: string) {
+    return {
+      bind: (...values: unknown[]) => ({
+        run: async () => {
+          if (sql.includes("SET refresh_lock_id = ?")) {
+            const [id, until, _platform, now] = values as string[];
+            if (this.lockUntil === null || this.lockUntil < now) {
+              this.lockId = id;
+              this.lockUntil = until;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql.includes("SET refresh_lock_id = NULL")) {
+            const [_platform, id] = values as string[];
+            if (this.lockId === id) {
+              this.lockId = null;
+              this.lockUntil = null;
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          throw new Error("Unexpected SQL in refresh-lock test");
+        },
+      }),
+    };
+  }
+}
+
+async function verifyRefreshLockConcurrency(): Promise<void> {
+  const db = new RefreshLockDatabase();
+  const env = { DB: db } as unknown as Env;
+  const claims = await Promise.all([
+    acquireRefreshLock(env, "tiktok"),
+    acquireRefreshLock(env, "tiktok"),
+  ]);
+  assert(claims.filter(Boolean).length === 1, true, "Only one concurrent refresh may acquire the lease");
+  const owner = claims.find((value): value is string => value !== null);
+  if (!owner) throw new Error("Expected one refresh lock owner");
+  await releaseRefreshLock(env, "tiktok", owner);
+  const nextOwner = await acquireRefreshLock(env, "tiktok");
+  assert(Boolean(nextOwner), true, "A released refresh lease can be acquired again");
+}
+
+verifyRefreshLockConcurrency().then(() => {
+  console.log("Token lifecycle and refresh-lock tests passed.");
+}).catch((error) => {
+  console.error(error);
+  throw error;
+});
