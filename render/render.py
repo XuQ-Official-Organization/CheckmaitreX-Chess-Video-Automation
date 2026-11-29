@@ -89,7 +89,7 @@ def story_frame(orientation,payload,segment,t,index,total,cast):
     canvas=Image.new("RGB",(SW,SH),BG); d=ImageDraw.Draw(canvas)
     draw_environment(segment.get("environment","void"),d,t,SW,SH)
     stage_height=int(SH*(0.90 if orientation=="landscape" else 0.82))
-    draw_stage(d,segment,t,SW,stage_height,cast)
+    draw_stage(d,segment,t,SW,stage_height,cast,payload.get("startFen"))
     cam=segment.get("camera") or {}; box=camera_box(cam.get("shot","wide"),cam.get("focus",.5),t,SW,SH)
     frame=canvas.crop(box).resize((W,H),Image.Resampling.LANCZOS)
     return text_band(frame,orientation,payload,segment,index,total)
