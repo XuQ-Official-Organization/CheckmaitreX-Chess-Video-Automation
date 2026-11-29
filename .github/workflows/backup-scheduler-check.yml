@@ -23,7 +23,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Install project dependencies
+      - name: Install isolated scheduler dependencies
+        working-directory: backup-scheduler
         run: npm install --no-audit --no-fund
       - name: Type-check isolated backup scheduler
-        run: npx tsc -p backup-scheduler/tsconfig.json
+        working-directory: backup-scheduler
+        run: npm run typecheck
+      - name: Validate Wrangler configuration and bundle
+        working-directory: backup-scheduler
+        run: npm run check:config
