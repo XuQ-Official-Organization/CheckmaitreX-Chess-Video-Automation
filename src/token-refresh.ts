@@ -15,7 +15,7 @@ interface StoredAccount {
 interface RefreshedToken {
   access_token: string;
   refresh_token?: string;
-  expires_in?: number;
+  expires_in: number;
   refresh_expires_in?: number;
 }
 
@@ -148,7 +148,7 @@ async function markConnectionHealthy(env: Env, platform: string): Promise<void> 
 
 async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
-  let accessToken = await decryptToken(passphrase, row.access_token);
+  const accessToken = await decryptToken(passphrase, row.access_token);
 
   // Meta Page tokens do not use the OAuth refresh-token grant. Validate the
   // Page token with the Graph API instead of assuming that a missing expiry
@@ -272,9 +272,7 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
       ? await encryptToken(passphrase, refreshed.refresh_token)
       : latest.refresh_token;
     const now = Date.now();
-    const nextExpiry = refreshed.expires_in
-      ? new Date(now + refreshed.expires_in * 1000).toISOString()
-      : latest.expires_at;
+    const nextExpiry = new Date(now + refreshed.expires_in * 1000).toISOString();
     const nextRefreshExpiry = refreshed.refresh_expires_in
       ? new Date(now + refreshed.refresh_expires_in * 1000).toISOString()
       : latest.refresh_expires_at;
@@ -300,7 +298,6 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
       throw new Error("Token refresh lock was lost before the refreshed credentials could be saved.");
     }
 
-    accessToken = refreshed.access_token;
     return {
       access_token: accessToken,
       external_id: latest.external_id,
@@ -309,12 +306,6 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   } finally {
     await releaseRefreshLock(env, row.platform, lockId);
   }
-
-  return {
-    access_token: accessToken,
-    external_id: row.external_id,
-    extra: JSON.parse(row.extra ?? "{}"),
-  };
 }
 
 /** Returns publish credentials; failures are reported per platform without exposing tokens. */
