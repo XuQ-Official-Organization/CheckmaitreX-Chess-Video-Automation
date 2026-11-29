@@ -8,6 +8,7 @@ interface StoredAccount {
   access_token: string;
   refresh_token: string | null;
   expires_at: string | null;
+  refresh_expires_at: string | null;
   extra: string | null;
 }
 
@@ -15,6 +16,7 @@ interface RefreshedToken {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
+  refresh_expires_in?: number;
 }
 
 function secret(env: Env, name: string): string {
@@ -47,6 +49,8 @@ async function readTokenResponse(response: Response, platform: string): Promise<
     access_token: data.access_token,
     refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
     expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
+    refresh_expires_in:
+      typeof data.refresh_expires_in === "number" ? data.refresh_expires_in : undefined,
   };
 }
 
@@ -87,13 +91,26 @@ async function refreshToken(
   return readTokenResponse(response, platform);
 }
 
+function needsReauthorization(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /invalid_grant|invalid_token|refresh token.*(expired|revoked|invalid)|token has been revoked/i.test(message);
+}
+
 async function accountForPublishing(env: Env, row: StoredAccount): Promise<Record<string, unknown>> {
   const passphrase = secret(env, "TOKEN_ENCRYPTION_KEY");
   let accessToken = await decryptToken(passphrase, row.access_token);
 
-  // Facebook Page tokens are stored separately from the short-lived user token.
-  // They are not refreshed through the generic OAuth refresh-token grant.
-  if (row.platform === "facebook" || !row.expires_at) {
+  // Meta Page tokens do not use the OAuth refresh-token grant. Their validity
+  // must be confirmed by the platform API; a missing expiry is not a guarantee.
+  if (row.platform === "facebook") {
+    return {
+      access_token: accessToken,
+      external_id: row.external_id,
+      extra: row.extra ? JSON.parse(row.extra) : {},
+    };
+  }
+
+  if (!row.expires_at) {
     return {
       access_token: accessToken,
       external_id: row.external_id,
@@ -103,7 +120,16 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
 
   const expiresAt = Date.parse(row.expires_at);
   if (!Number.isFinite(expiresAt)) {
-    throw new Error("Stored token expiry is invalid; reconnect this account.");
+    throw new Error("Stored access-token expiry is invalid; reconnect this account.");
+  }
+
+  // TikTok publishes refresh-token lifetime explicitly. Never attempt a refresh
+  // with a token that the provider says has already expired.
+  if (row.refresh_expires_at) {
+    const refreshExpiresAt = Date.parse(row.refresh_expires_at);
+    if (!Number.isFinite(refreshExpiresAt) || refreshExpiresAt <= Date.now()) {
+      throw new Error("Refresh token expired; reauthorization is required.");
+    }
   }
 
   // Refresh five minutes early to avoid expiry during a long video upload.
@@ -124,17 +150,34 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   accessToken = refreshed.access_token;
 
   const encryptedAccess = await encryptToken(passphrase, refreshed.access_token);
+  // TikTok rotates refresh tokens on every successful refresh. Persist the
+  // replacement atomically with the new access token.
   const encryptedRefresh = refreshed.refresh_token
     ? await encryptToken(passphrase, refreshed.refresh_token)
     : row.refresh_token;
+  const now = Date.now();
   const nextExpiry = refreshed.expires_in
-    ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString()
+    ? new Date(now + refreshed.expires_in * 1000).toISOString()
     : row.expires_at;
+  const nextRefreshExpiry = refreshed.refresh_expires_in
+    ? new Date(now + refreshed.refresh_expires_in * 1000).toISOString()
+    : row.refresh_expires_at;
 
   await env.DB.prepare(
-    "UPDATE social_accounts SET access_token = ?, refresh_token = ?, expires_at = ? WHERE platform = ?",
+    `UPDATE social_accounts
+     SET access_token = ?, refresh_token = ?, expires_at = ?,
+         refresh_expires_at = ?, token_status = 'connected',
+         last_refreshed_at = ?, last_error = NULL
+     WHERE platform = ?`,
   )
-    .bind(encryptedAccess, encryptedRefresh, nextExpiry, row.platform)
+    .bind(
+      encryptedAccess,
+      encryptedRefresh,
+      nextExpiry,
+      nextRefreshExpiry,
+      new Date(now).toISOString(),
+      row.platform,
+    )
     .run();
 
   return {
@@ -144,10 +187,12 @@ async function accountForPublishing(env: Env, row: StoredAccount): Promise<Recor
   };
 }
 
-/** Returns only publish credentials; refresh failures are reported per platform. */
+/** Returns publish credentials; failures are reported per platform without exposing tokens. */
 export async function getPublishAccounts(env: Env): Promise<Record<string, unknown>> {
   const rows = await env.DB.prepare(
-    "SELECT platform, account_name, external_id, access_token, refresh_token, expires_at, extra FROM social_accounts",
+    `SELECT platform, account_name, external_id, access_token, refresh_token,
+            expires_at, refresh_expires_at, extra
+     FROM social_accounts`,
   ).all<StoredAccount>();
 
   const accounts: Record<string, unknown> = {};
@@ -155,8 +200,17 @@ export async function getPublishAccounts(env: Env): Promise<Record<string, unkno
     try {
       accounts[row.platform] = await accountForPublishing(env, row);
     } catch (error) {
+      const message = (error as Error).message.slice(0, 300);
+      const status = needsReauthorization(error) || /reauthorization is required|reconnect this account/i.test(message)
+        ? "reauthorization_required"
+        : "refresh_error";
+      await env.DB.prepare(
+        "UPDATE social_accounts SET token_status = ?, last_error = ? WHERE platform = ?",
+      )
+        .bind(status, message, row.platform)
+        .run();
       accounts[row.platform] = {
-        refresh_error: (error as Error).message.slice(0, 300),
+        refresh_error: message,
         external_id: row.external_id,
       };
     }
