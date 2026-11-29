@@ -78,7 +78,7 @@ jobs:
           jq '{title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
 
       - name: Refresh connected platform tokens
-        if: success()
+        if: success() && steps.job.outputs.skip == ''
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
@@ -124,8 +124,10 @@ jobs:
           API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
-          curl -sS "$WORKER_URL/api/accounts" \
-            -H "x-api-token: $API_TOKEN" -o accounts.json
+          if [ ! -f accounts.json ]; then
+            echo "Platform credentials were not refreshed for this render." >&2
+            exit 1
+          fi
           jq 'keys' accounts.json
           python render/publish.py result.json accounts.json video.json
 
