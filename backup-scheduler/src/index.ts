@@ -165,7 +165,7 @@ async function hasPrimaryScheduledRun(
   const earliestAcceptedMs = targetUtcMs - 3 * 60 * 1000;
   return (body.workflow_runs ?? []).some((run) => {
     const createdMs = Date.parse(run.created_at);
-    const workflowPath = run.path.split("@")[0].replace(/^\\/+/, "");
+    const workflowPath = run.path.split("@")[0].replace(/^\/+/, "");
     return (
       run.event === "schedule" &&
       workflowPath === `.github/workflows/${env.WORKFLOW_FILE}` &&
