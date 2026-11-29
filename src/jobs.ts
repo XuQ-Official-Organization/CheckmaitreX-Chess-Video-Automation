@@ -54,7 +54,16 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .bind(day, slot)
     .first<{ id: string; payload: string; status: string; updated_at: string }>();
 
+  if (existingVideo && !existing) {
+    throw new Error(
+      "A rendered video exists but its original render job is missing; refusing to create a duplicate.",
+    );
+  }
+
   if (existing) {
+    if (!existing.payload) {
+      throw new Error("The saved render job has no payload; refusing to create a duplicate.");
+    }
     if (existing.status === "pending") {
       const lastUpdated = Date.parse(existing.updated_at);
       const ageMs = Date.now() - lastUpdated;
