@@ -1,18 +1,17 @@
-export type PlatformId = "facebook" | "instagram" | "threads" | "tiktok" | "x" | "youtube";
+export type PlatformId = "facebook" | "tiktok" | "x" | "youtube";
 
 export interface PlatformMeta {
   id: PlatformId;
   label: string;
-  /** Which rendered variant this platform receives. */
   variant: "landscape" | "vertical" | "verticalShort";
   scopes: string[];
   authorizeUrl: string;
   tokenUrl: string;
-  /** Env var names holding the client credentials. */
   clientIdEnv: string;
   clientSecretEnv: string;
   extraAuthParams?: Record<string, string>;
-  /** True when the platform requires PKCE. */
+  /** Meta Facebook Login for Business configuration ID. */
+  configId?: string;
   pkce?: boolean;
   notes: string;
 }
@@ -24,48 +23,26 @@ export const PLATFORMS: PlatformMeta[] = [
     variant: "landscape",
     scopes: [
       "pages_show_list",
-      "pages_read_engagement",
       "pages_manage_posts",
-      "business_management",
+      "pages_read_engagement",
     ],
-    authorizeUrl: "https://www.facebook.com/v21.0/dialog/oauth",
-    tokenUrl: "https://graph.facebook.com/v21.0/oauth/access_token",
+    authorizeUrl: "https://www.facebook.com/v27.0/dialog/oauth",
+    tokenUrl: "https://graph.facebook.com/v27.0/oauth/access_token",
     clientIdEnv: "META_APP_ID",
     clientSecretEnv: "META_APP_SECRET",
-    notes: "Needs a Facebook Page you administer, plus App Review for pages_manage_posts.",
-  },
-  {
-    id: "instagram",
-    label: "Instagram Reels",
-    variant: "verticalShort",
-    scopes: ["instagram_basic", "instagram_content_publish", "pages_show_list"],
-    authorizeUrl: "https://www.facebook.com/v21.0/dialog/oauth",
-    tokenUrl: "https://graph.facebook.com/v21.0/oauth/access_token",
-    clientIdEnv: "META_APP_ID",
-    clientSecretEnv: "META_APP_SECRET",
-    notes: "Needs an IG Business or Creator account linked to a Page. Reels cap at 3 minutes.",
-  },
-  {
-    id: "threads",
-    label: "Threads",
-    variant: "vertical",
-    scopes: ["threads_basic", "threads_content_publish"],
-    authorizeUrl: "https://threads.net/oauth/authorize",
-    tokenUrl: "https://graph.threads.net/oauth/access_token",
-    clientIdEnv: "THREADS_APP_ID",
-    clientSecretEnv: "THREADS_APP_SECRET",
-    notes: "Separate Threads app in the Meta developer console.",
+    configId: "1143637301779565",
+    notes: "Uses Facebook Login for Business with a system-user access-token configuration. Needs a Page, not a personal profile.",
   },
   {
     id: "tiktok",
     label: "TikTok",
-    variant: "vertical",
-    scopes: ["video.publish", "video.upload", "user.info.basic"],
+    variant: "verticalShort",
+    scopes: ["video.publish", "user.info.basic"],
     authorizeUrl: "https://www.tiktok.com/v2/auth/authorize/",
     tokenUrl: "https://open.tiktokapis.com/v2/oauth/token/",
     clientIdEnv: "TIKTOK_CLIENT_KEY",
     clientSecretEnv: "TIKTOK_CLIENT_SECRET",
-    notes: "An unaudited app can only post privately. Submit for audit to post publicly.",
+    notes: "Uses FILE_UPLOAD, so no verified domain is needed.",
   },
   {
     id: "x",
@@ -77,22 +54,31 @@ export const PLATFORMS: PlatformMeta[] = [
     clientIdEnv: "X_CLIENT_ID",
     clientSecretEnv: "X_CLIENT_SECRET",
     pkce: true,
-    notes: "Posting requires a paid API tier.",
+    notes: "Chunked media upload. Needs a paid X API tier for write access.",
   },
   {
     id: "youtube",
     label: "YouTube",
     variant: "landscape",
-    scopes: ["https://www.googleapis.com/auth/youtube.upload"],
+    scopes: [
+      "https://www.googleapis.com/auth/youtube.upload",
+      "https://www.googleapis.com/auth/youtube.readonly",
+    ],
     authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     clientIdEnv: "GOOGLE_CLIENT_ID",
     clientSecretEnv: "GOOGLE_CLIENT_SECRET",
     extraAuthParams: { access_type: "offline", prompt: "consent" },
-    notes: "An unaudited Google Cloud project can only upload privately.",
+    notes: "Resumable upload. Unverified apps are capped at 2 uploads per day.",
   },
 ];
 
+export function formatOAuthScopes(platform: PlatformMeta): string {
+  return platform.id === "facebook" || platform.id === "tiktok"
+    ? platform.scopes.join(",")
+    : platform.scopes.join(" ");
+}
+
 export function findPlatform(id: string): PlatformMeta | undefined {
-  return PLATFORMS.find((p) => p.id === id);
+  return PLATFORMS.find((platform) => platform.id === id);
 }

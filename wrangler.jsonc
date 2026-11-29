@@ -13,18 +13,11 @@
   // Everything here runs on the Workers FREE plan.
   // Rendering happens in GitHub Actions (see .github/workflows/render.yml).
 
-  "r2_buckets": [
-    {
-      "binding": "VIDEOS",
-      "bucket_name": "chess-videos"
-    }
-  ],
-
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "chess-video-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_ID"
+      "database_id": "21e657fa-6469-432b-b568-e4af91240a7e"
     }
   ],
 
@@ -37,11 +30,11 @@
     "VIDEO_WIDTH": "1920",
     "VIDEO_HEIGHT": "1080",
     "FPS": "30",
-    "TARGET_DURATION_SEC": "240",
+    "TARGET_DURATION_SEC": "150",
     "VERTICAL_SHORT_MAX_SEC": "175",
 
     // Public origin used to build the video URLs that platforms pull from.
-    "PUBLIC_BASE_URL": "https://chess-video-automation.REPLACE.workers.dev",
+    "PUBLIC_BASE_URL": "https://chess-video-automation.chess-video-automation.workers.dev",
 
     // true  = post automatically, you monitor afterwards
     // false = every video waits for Approve on /review

@@ -1,4 +1,10 @@
 import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
 import { synthesize } from "./content/voiceover";
@@ -27,23 +33,59 @@ export interface StartJobResult {
 export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
   const day = manilaDay();
 
-  const published = await env.DB.prepare("SELECT id FROM videos WHERE day = ? AND slot = ?")
+  // A video is considered published only after Facebook confirms a post ID.
+  // A rendered video with a missing/failed Facebook post must be retryable.
+  const existingVideo = await env.DB.prepare(
+    `SELECT v.id, p.status AS facebook_status
+     FROM videos v
+     LEFT JOIN posts p ON p.video_id = v.id AND p.platform = 'facebook'
+     WHERE v.day = ? AND v.slot = ?`,
+  )
     .bind(day, slot)
-    .first<{ id: string }>();
-  if (published) return { status: "already_published", jobId: published.id };
+    .first<{ id: string; facebook_status: string | null }>();
+
+  if (existingVideo?.facebook_status === "posted") {
+    return { status: "already_published", jobId: existingVideo.id };
+  }
 
   const existing = await env.DB.prepare(
     "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
-    .first<{ id: string; payload: string; status: string }>();
+    .first<{ id: string; payload: string; status: string; updated_at: string }>();
 
-  if (existing && existing.status !== "failed") {
-    return {
-      status: "already_rendering",
-      jobId: existing.id,
-      payload: JSON.parse(existing.payload) as StoredPayload,
-    };
+  if (existingVideo && !existing) {
+    throw new Error(
+      "A rendered video exists but its original render job is missing; refusing to create a duplicate.",
+    );
+  }
+
+  if (existing) {
+    if (!existing.payload) {
+      throw new Error("The saved render job has no payload; refusing to create a duplicate.");
+    }
+    if (existing.status === "pending") {
+      const lastUpdated = Date.parse(existing.updated_at);
+      const ageMs = Date.now() - lastUpdated;
+      // The renderer has a 60-minute timeout. Treat a pending job as active
+      // for 75 minutes, then recover it if the runner disappeared without
+      // reporting a failure (for example, a cancelled Actions run).
+      if (Number.isFinite(lastUpdated) && ageMs < 75 * 60 * 1000) {
+        return { status: "already_rendering", jobId: existing.id };
+      }
+    }
+
+    // Reuse the original generated content and embedded narration audio. This
+    // avoids creating a duplicate video record when publishing needs a retry.
+    const payload = JSON.parse(existing.payload) as StoredPayload;
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
+    )
+      .bind(now, existing.id)
+      .run();
+
+    return { status: "ready", jobId: existing.id, payload };
   }
 
   const angle = pickAngle(slot);
@@ -57,20 +99,14 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     angle,
     seed,
     recentTitles,
-    targetSeconds: Number(env.TARGET_DURATION_SEC) || 240,
+    targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
   });
 
   const jobId = crypto.randomUUID();
   const segments: RenderSegment[] = [];
-
-  for (let i = 0; i < content.segments.length; i += 1) {
-    const segment = content.segments[i];
-    const audio = await synthesize(env, segment.text);
-    const audioKey = `audio/${jobId}/${String(i).padStart(2, "0")}.mp3`;
-    await env.VIDEOS.put(audioKey, audio, {
-      httpMetadata: { contentType: "audio/mpeg" },
-    });
-    segments.push({ ...segment, audioKey });
+  for (const seg of content.segments) {
+    const audio = await synthesize(env, seg.text);
+    segments.push({ ...seg, audioBase64: toBase64(audio) });
   }
 
   const payload: StoredPayload = {
@@ -78,8 +114,9 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     title: content.title,
     subtitle: content.subtitle,
     brand: env.BRAND_NAME,
-    startFen: content.startFen,
-    moves: content.moves,
+    startFen: null,
+    moves: [],
+    cast: content.cast,
     segments,
     outputPrefix: `videos/${jobId}`,
     width: Number(env.VIDEO_WIDTH) || 1920,

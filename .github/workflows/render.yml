@@ -28,10 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # The workflow lives on main; renderer and publisher scripts live on the restored source branch.
+      # Production renderer, publisher, and Worker source are maintained on main.
       - uses: actions/checkout@v4
         with:
-          ref: restore/pre-quality-request-c862422
+          ref: main
 
       - uses: actions/setup-python@v5
         with:

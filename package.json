@@ -8,14 +8,15 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "db:init": "wrangler d1 execute chess-video-db --remote --file=./schema.sql",
-    "db:init:local": "wrangler d1 execute chess-video-db --local --file=./schema.sql"
+    "db:init:local": "wrangler d1 execute chess-video-db --local --file=./schema.sql",
+    "test:oauth-scopes": "rm -rf .test-dist && tsc tests/oauth-scopes.test.ts src/platforms.ts --target ES2022 --module ES2022 --moduleResolution bundler --outDir .test-dist --lib ES2022 && node .test-dist/tests/oauth-scopes.test.js && rm -rf .test-dist"
   },
   "dependencies": {
     "chess.js": "^1.0.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20241127.0",
+    "@cloudflare/workers-types": "4.20260702.1",
     "typescript": "^5.7.2",
-    "wrangler": "^4.40.0"
+    "wrangler": "4.40.0"
   }
 }
