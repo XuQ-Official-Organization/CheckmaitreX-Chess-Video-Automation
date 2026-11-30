@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
-    "db:init:local": "wrangler d1 execute checkmaitrex-video-only-db --local --file=./schema.sql"
+    "db:init:local": "wrangler d1 execute checkmaitrex-media-video-automation-db --local --file=./schema.sql"
   },
   "dependencies": {
     "chess.js": "^1.0.0"
