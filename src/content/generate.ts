@@ -107,7 +107,7 @@ function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];
     camera:{shot:pick(SHOTS,camera.shot,"wide"),focus:Number.isFinite(focus)?Math.min(.85,Math.max(.15,focus)):.5}};
 }
 function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[]):NarrationSegment[]|null {
-  if(!Array.isArray(input))return null;
+  if(!Array.isArray(input)||input.length<MIN_SEGMENTS||input.length>MAX_SEGMENTS)return null;
   const out:NarrationSegment[]=[];
   for(const item of input.slice(0,MAX_SEGMENTS)){
     if(!item||typeof item!=="object")continue;
