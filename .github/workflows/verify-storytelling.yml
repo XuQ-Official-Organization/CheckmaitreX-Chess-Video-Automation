@@ -1,6 +1,9 @@
 name: Verify storytelling pipeline
 
 on:
+  push:
+    branches:
+      - integration/video-only-pipeline
   workflow_dispatch:
 
 permissions:
