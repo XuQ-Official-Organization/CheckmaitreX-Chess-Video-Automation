@@ -140,6 +140,20 @@ def trim(source,output,seconds):
 
 PIPER_VOICE = "en_US-ljspeech-high"
 
+def validate_voice_model_card(model_card):
+    if not model_card.is_file() or model_card.stat().st_size == 0:
+        raise RuntimeError("Piper voice model card is missing or empty")
+    license_lines = [
+        line.split(":", 1)[1].strip().lower()
+        for line in model_card.read_text(encoding="utf-8").splitlines()
+        if line.strip().lower().startswith("* license:")
+    ]
+    if license_lines != ["public domain"]:
+        raise RuntimeError(
+            f"Piper voice license is not verified as Public Domain: {license_lines or 'missing license field'}"
+        )
+
+
 def ensure_piper_voice(work):
     voice_dir = work / "voice-models"
     voice_dir.mkdir(parents=True, exist_ok=True)
@@ -157,15 +171,7 @@ def ensure_piper_voice(work):
                 model_card.write_bytes(response.read())
         except Exception as exc:
             raise RuntimeError(f"Could not verify and retain the Piper voice MODEL_CARD: {exc}") from exc
-    license_lines = [
-        line.split(":", 1)[1].strip().lower()
-        for line in model_card.read_text(encoding="utf-8").splitlines()
-        if line.strip().lower().startswith("* license:")
-    ]
-    if license_lines != ["public domain"]:
-        raise RuntimeError(
-            f"Piper voice license is not verified as Public Domain: {license_lines or 'missing license field'}"
-        )
+    validate_voice_model_card(model_card)
     return model
 
 def synthesize_segment(text, output, model):
