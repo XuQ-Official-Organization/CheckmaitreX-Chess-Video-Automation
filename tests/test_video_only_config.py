@@ -24,16 +24,19 @@ class VideoOnlyIsolationTests(unittest.TestCase):
         self.assertNotIn("db:init", scripts)
         self.assertEqual(
             scripts.get("db:init:local"),
-            "wrangler d1 execute checkmaitrex-video-only-db --local --file=./schema.sql",
+            "wrangler d1 execute checkmaitrex-media-video-automation-db --local --file=./schema.sql",
         )
         self.assertFalse(any("--remote" in command for command in scripts.values()))
 
-    def test_worker_configuration_is_fail_closed_and_separate(self):
+    def test_worker_configuration_is_separate_and_bound_to_dedicated_resources(self):
         config = (ROOT / "wrangler.jsonc").read_text(encoding="utf-8")
-        self.assertIn('"name": "checkmaitrex-video-only"', config)
-        self.assertIn('"database_name": "checkmaitrex-video-only-db"', config)
-        self.assertIn("REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE", config)
+        self.assertIn('"name": "checkmaitrex-media-video-automation"', config)
+        self.assertIn('"database_name": "checkmaitrex-media-video-automation-db"', config)
+        self.assertIn('"database_id": "1671ea67-9b21-494f-a87c-88460b22fe9f"', config)
+        self.assertIn('"binding": "AI"', config)
+        self.assertIn('"binding": "DB"', config)
         self.assertNotIn('"database_name": "chess-video-db"', config)
+        self.assertNotIn("REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE", config)
 
 
 if __name__ == "__main__":
