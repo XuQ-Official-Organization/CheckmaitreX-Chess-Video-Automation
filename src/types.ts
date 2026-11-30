@@ -51,7 +51,6 @@ export interface RenderPayload {
   moves: string[];
   cast: StoryCharacter[];
   segments: RenderSegment[];
-  outputPrefix: string;
   width: number;
   height: number;
   fps: number;
