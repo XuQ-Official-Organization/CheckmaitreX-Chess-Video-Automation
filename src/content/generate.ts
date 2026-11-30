@@ -256,7 +256,8 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[]);
     if(!segments){feedback="segments must be 8 to 40 objects with a text field";continue;}
     const wordCount=segments.reduce((total,segment)=>total+segment.text.split(/\s+/).filter(Boolean).length,0);
-    const minWords=Math.floor(targetSeconds*1.8),maxWords=Math.ceil(targetSeconds*3.0);
+    // Keep runtime validation aligned with the narration rate requested in the prompt (2.0–2.7 words/sec).
+    const minWords=Math.round(targetSeconds*2.0),maxWords=Math.round(targetSeconds*2.7);
     if(wordCount<minWords||wordCount>maxWords){feedback=`narration word count ${wordCount} is outside the ${minWords}-${maxWords} range`;continue;}
     const invalidSentenceCount=segments.findIndex(segment=>{
       const count=(segment.text.match(/[.!?](?:["')\]]?)(?:\s|$)/g)??[]).length;
