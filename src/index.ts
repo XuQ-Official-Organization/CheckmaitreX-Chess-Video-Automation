@@ -24,9 +24,9 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 function authorized(request: Request, env: Env): boolean {
-  if (!env.REVIEW_TOKEN) return false;
+  if (!env.VIDEO_API_TOKEN) return false;
   const provided = tokenFrom(request);
-  return provided !== null && safeEqual(provided, env.REVIEW_TOKEN);
+  return provided !== null && safeEqual(provided, env.VIDEO_API_TOKEN);
 }
 
 function unauthorized(): Response {
