@@ -172,15 +172,24 @@ def synthesize_segment(text, output, model):
     return output
 
 def audio_rms(path):
+    total_samples = 0
+    sum_squares = 0
     with wave.open(str(path), "rb") as source:
         if source.getsampwidth() != 2:
             raise RuntimeError(f"{path}: expected 16-bit PCM audio")
-        frames = source.readframes(source.getnframes())
-    if not frames:
+        while True:
+            frames = source.readframes(65536)
+            if not frames:
+                break
+            if len(frames) % 2:
+                raise RuntimeError(f"{path}: incomplete 16-bit PCM sample")
+            count = len(frames) // 2
+            samples = struct.unpack("<" + "h" * count, frames)
+            sum_squares += sum(sample * sample for sample in samples)
+            total_samples += count
+    if total_samples == 0:
         return 0.0
-    count = len(frames) // 2
-    samples = struct.unpack("<" + "h" * count, frames[:count * 2])
-    return math.sqrt(sum(sample * sample for sample in samples) / count) / 32768.0
+    return math.sqrt(sum_squares / total_samples) / 32768.0
 
 def main():
     pp=Path(sys.argv[1] if len(sys.argv)>1 else "payload.json"); rp=Path(sys.argv[2] if len(sys.argv)>2 else "result.json")
