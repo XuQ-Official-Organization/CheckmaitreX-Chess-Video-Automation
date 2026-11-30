@@ -57,7 +57,7 @@ def fit_narration_text(draw,text,max_width,max_lines,base_size,min_size=28):
     for size in range(base_size,min_size-1,-2):
         body=font(size,True)
         lines=wrap_lines(draw,text,body,max_width)
-        if len(lines)<=max_lines:
+        if len(lines)<=max_lines and all(draw.textlength(line,font=body)<=max_width for line in lines):
             return body,lines
     raise RuntimeError(
         f"Narration caption cannot fit without truncation: {len(wrap_lines(draw,text,font(min_size,True),max_width))} lines "
