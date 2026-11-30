@@ -71,15 +71,15 @@ jobs:
       - name: Request a video-generation job
         id: job
         env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
+          VIDEO_WORKER_URL: ${{ secrets.VIDEO_WORKER_URL }}
+          VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
           SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
-          test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing" >&2; exit 1; }
-          test -n "$API_TOKEN" || { echo "API_TOKEN secret is missing" >&2; exit 1; }
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
-            -H "x-api-token: $API_TOKEN" -o job.json
+          test -n "$VIDEO_WORKER_URL" || { echo "VIDEO_WORKER_URL secret is missing" >&2; exit 1; }
+          test -n "$VIDEO_API_TOKEN" || { echo "VIDEO_API_TOKEN secret is missing" >&2; exit 1; }
+          curl --fail-with-body -sS -X POST "$VIDEO_WORKER_URL/api/jobs?slot=$SLOT" \
+            -H "x-api-token: $VIDEO_API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)
           if [ "$STATUS" = "already_rendering" ]; then
             echo "skip=already_rendering" >> "$GITHUB_OUTPUT"
@@ -129,13 +129,13 @@ jobs:
       - name: Record video-generation metadata
         if: success() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
+          VIDEO_WORKER_URL: ${{ secrets.VIDEO_WORKER_URL }}
+          VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id)
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/complete" \
-            -H "x-api-token: $API_TOKEN" \
+          curl --fail-with-body -sS -X POST "$VIDEO_WORKER_URL/api/jobs/$JOB_ID/complete" \
+            -H "x-api-token: $VIDEO_API_TOKEN" \
             -H "content-type: application/json" \
             --data @artifact-result.json -o complete.json
           cat complete.json
@@ -144,14 +144,14 @@ jobs:
       - name: Report render failure
         if: failure() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
+          VIDEO_WORKER_URL: ${{ secrets.VIDEO_WORKER_URL }}
+          VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id 2>/dev/null || echo "")
           if [ -n "$JOB_ID" ]; then
-            curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/fail" \
-              -H "x-api-token: $API_TOKEN" \
+            curl --fail-with-body -sS -X POST "$VIDEO_WORKER_URL/api/jobs/$JOB_ID/fail" \
+              -H "x-api-token: $VIDEO_API_TOKEN" \
               -H "content-type: application/json" \
               -d '{"error":"video-only render failed; see the Actions log"}'
           fi
