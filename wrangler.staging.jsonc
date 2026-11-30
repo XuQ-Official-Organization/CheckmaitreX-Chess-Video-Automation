@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "checkmaitrex-video-only-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chess-video-db-staging-20261130",
+      "database_id": "a94de033-9b4b-49c3-b652-f22d54edf80b"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "BRAND_NAME": "CheckmaîtreX Video Only Staging",
+    "VIDEO_WIDTH": "1920",
+    "VIDEO_HEIGHT": "1080",
+    "FPS": "30",
+    "TARGET_DURATION_SEC": "150",
+    "VERTICAL_SHORT_MAX_SEC": "175"
+  }
+}
