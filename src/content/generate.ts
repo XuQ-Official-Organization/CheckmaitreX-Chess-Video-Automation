@@ -124,7 +124,7 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
 
 function buildPrompt(opts:GenerateOptions,feedback=""):string {
   const minWords=Math.round(opts.targetSeconds*2.0),maxWords=Math.round(opts.targetSeconds*2.7);
-  return `You are the writer, storyboard artist and animation director for a daily chess storytelling channel.
+  return `You are the writer, storyboard artist and animation director for CHECKMAÎTRÉX MEDIA. Brand identity: Chess Stories. Human Minds. Extraordinary Games.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
 NOVELTY NUDGE: ${opts.seed}
