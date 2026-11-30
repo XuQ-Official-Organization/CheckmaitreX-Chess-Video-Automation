@@ -37,6 +37,7 @@ export interface StageActor {
 export interface NarrationSegment {
   moveIndex: number;
   text: string;
+  fen?: string;
   actors?: StageActor[];
   props?: string[];
   environment?: "hall" | "castle" | "street" | "room" | "arena" | "outdoor" | "void";
@@ -47,7 +48,7 @@ export interface NarrationSegment {
 }
 
 export interface RenderSegment extends NarrationSegment {
-  audioBase64: string;
+  audioBase64?: string;
 }
 
 export interface RenderPayload {
@@ -80,4 +81,9 @@ export interface RenderResult {
   durationSec: number;
   sizeBytes: number;
   segmentCount: number;
+  quality?: {
+    status: string;
+    landscape?: { width: number; height: number; fps: number; durationSec: number; audio: boolean };
+    vertical?: { width: number; height: number; fps: number; durationSec: number; audio: boolean };
+  };
 }
