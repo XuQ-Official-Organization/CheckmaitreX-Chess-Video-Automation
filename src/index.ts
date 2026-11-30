@@ -150,9 +150,21 @@ export default {
       if (path === "/videos" && method === "GET") {
         if (!(await authorized(request, env))) return unauthorized();
         const rows = await env.DB.prepare(
-          "SELECT id, day, slot, angle, title, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
-        ).all();
-        return json(rows.results ?? []);
+          "SELECT id, day, slot, angle, title, variants, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
+        ).all<Record<string, unknown>>();
+        const videos = (rows.results ?? []).map((row) => {
+          let variants: Record<string, unknown> = {};
+          try {
+            const parsed: unknown = JSON.parse(String(row.variants ?? "{}"));
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              variants = parsed as Record<string, unknown>;
+            }
+          } catch {
+            variants = {};
+          }
+          return { ...row, variants, artifactRunUrl: variants.artifactRunUrl ?? null };
+        });
+        return json(videos);
       }
       return json({ error: "not found", path }, 404);
     } catch (err) {
