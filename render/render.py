@@ -53,12 +53,24 @@ def wrap_lines(draw,text,fnt,max_width):
     return lines
 def brand_mark(draw,cfg,brand):
     draw.text((cfg["margin"],cfg["brand_y"]),brand.upper(),font=font(cfg["brand_size"],True),fill=ACCENT)
+def fit_narration_text(draw,text,max_width,max_lines,base_size,min_size=28):
+    for size in range(base_size,min_size-1,-2):
+        body=font(size,True)
+        lines=wrap_lines(draw,text,body,max_width)
+        if len(lines)<=max_lines:
+            return body,lines
+    raise RuntimeError(
+        f"Narration caption cannot fit without truncation: {len(wrap_lines(draw,text,font(min_size,True),max_width))} lines "
+        f"at minimum font size {min_size}; maximum is {max_lines}"
+    )
+
 def text_band(img,orientation,payload,segment,index,total):
     cfg=LAYOUT[orientation]; W,H=cfg["size"]; draw=ImageDraw.Draw(img,"RGBA")
     band_y=int(H*cfg["band_y"]); draw.rectangle([0,band_y,W,H],fill=BAND)
-    body=font(cfg["body_size"],True); lines=wrap_lines(draw,segment.get("text",""),body,W-cfg["margin"]*2)
-    if len(lines)>cfg["body_lines"]: lines=lines[:cfg["body_lines"]]; lines[-1]=lines[-1].rstrip()+"…"
-    step=int(cfg["body_size"]*1.35); y=band_y+(H-band_y-len(lines)*step)//2
+    body,lines=fit_narration_text(
+        draw,segment.get("text",""),W-cfg["margin"]*2,cfg["body_lines"],cfg["body_size"]
+    )
+    step=int(body.size*1.35); y=band_y+(H-band_y-len(lines)*step)//2
     for i,line in enumerate(lines): draw.text((cfg["margin"],y+i*step),line,font=body,fill=FG)
     brand_mark(draw,cfg,payload["brand"])
     bar_y=H-22; draw.rectangle([cfg["margin"],bar_y,W-cfg["margin"],bar_y+5],fill=TRACK)
@@ -79,10 +91,10 @@ def title_card(orientation,payload):
 def outro_card(orientation,payload):
     cfg=LAYOUT[orientation]; W,H=cfg["size"]; img=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(img)
     brand_mark(d,cfg,payload["brand"]); f=font(58,True)
-    lines=wrap_lines(d,"Four new chess stories every day.",f,W-cfg["margin"]*2); step=76; y=(H-len(lines)*step)//2-30
+    lines=wrap_lines(d,"Chess Stories. Human Minds.",f,W-cfg["margin"]*2); step=76; y=(H-len(lines)*step)//2-30
     for i,line in enumerate(lines): d.text((cfg["margin"],y+i*step),line,font=f,fill=FG)
     sf=font(32)
-    for i,line in enumerate(wrap_lines(d,"Follow so you do not miss tomorrow's.",sf,W-cfg["margin"]*2)):
+    for i,line in enumerate(wrap_lines(d,"Extraordinary Games.",sf,W-cfg["margin"]*2)):
         d.text((cfg["margin"],y+len(lines)*step+30+i*46),line,font=sf,fill=MUTED)
     return img
 def story_frame(orientation,payload,segment,t,index,total,cast):
