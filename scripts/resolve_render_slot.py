@@ -76,10 +76,10 @@ def main() -> None:
     )
     with open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         if slot is not None:
-            output.write(f"slot={slot}\\n")
+            output.write(f"slot={slot}\n")
             print(f"Resolved render slot {slot} using Asia/Manila time.")
         else:
-            output.write(f"skip={skip}\\n")
+            output.write(f"skip={skip}\n")
             print("No publishing slot is inside the recovery window; skipping safely.")
 
 
