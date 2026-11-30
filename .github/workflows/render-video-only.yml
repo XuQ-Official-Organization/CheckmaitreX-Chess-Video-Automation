@@ -1,6 +1,10 @@
 name: Generate chess videos only
 
 on:
+  schedule:
+    - cron: "0 4 * * *"   # 12:00 PM Manila
+    - cron: "0 10 * * *"  # 6:00 PM Manila
+    - cron: "0 13 * * *"  # 9:00 PM Manila
   workflow_dispatch:
     inputs:
       slot:
@@ -14,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: video-only-${{ github.event.inputs.slot || 'manual' }}
+  group: video-only-${{ github.event.inputs.slot || github.event.schedule || 'manual' }}
   cancel-in-progress: false
 
 jobs:
@@ -40,12 +44,36 @@ jobs:
       - name: Install renderer dependencies
         run: pip install -r render/requirements.txt
 
+      - name: Resolve video slot
+        id: slot
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_SLOT: ${{ github.event.inputs.slot }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SLOT="$INPUT_SLOT"
+          else
+            case "$SCHEDULE" in
+              "0 4 * * *") SLOT=0 ;;
+              "0 10 * * *") SLOT=1 ;;
+              "0 13 * * *") SLOT=2 ;;
+              *) echo "Unknown schedule; refusing to guess a video slot." >&2; exit 1 ;;
+            esac
+          fi
+          case "$SLOT" in
+            0|1|2) ;;
+            *) echo "Invalid video slot '$SLOT'." >&2; exit 1 ;;
+          esac
+          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+
       - name: Request a video-generation job
         id: job
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-          SLOT: ${{ github.event.inputs.slot }}
+          SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
           test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing" >&2; exit 1; }
