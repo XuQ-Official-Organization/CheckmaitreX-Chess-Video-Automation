@@ -1,6 +1,9 @@
 name: Render self-test
 
 on:
+  push:
+    branches:
+      - integration/video-only-pipeline
   workflow_dispatch:
 
 jobs:
