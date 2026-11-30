@@ -1,9 +1,10 @@
 import type { Env, NarrationSegment, StageActor, StoryCharacter } from "../types";
 import type { Angle } from "./angles";
+import { validateLine } from "./validate";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_ATTEMPTS = 4;
-const MAX_SEGMENTS = 20;
+const MAX_SEGMENTS = 40;
 const MIN_SEGMENTS = 8;
 const MAX_ACTORS = 3;
 const MAX_PROPS = 3;
@@ -23,7 +24,9 @@ export interface GeneratedContent {
   topicKey: string;
   cast: StoryCharacter[];
   segments: NarrationSegment[];
-  contentSource: "llm" | "fallback";
+  startFen: string | null;
+  moves: string[];
+  contentSource: "llm";
   attempts: number;
 }
 export interface GenerateOptions {
@@ -32,7 +35,7 @@ export interface GenerateOptions {
   recentTitles: string[];
   targetSeconds: number;
 }
-interface RawPlan { title?: unknown; subtitle?: unknown; cast?: unknown; segments?: unknown; }
+interface RawPlan { title?: unknown; subtitle?: unknown; cast?: unknown; startFen?: unknown; moves?: unknown; segments?: unknown; }
 
 const STOPWORDS = new Set([
   "the","a","an","and","or","of","in","on","to","for","with","is","are","how",
@@ -103,25 +106,30 @@ function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];
     environment:pick(ENVIRONMENTS,rec.environment,"void"),
     camera:{shot:pick(SHOTS,camera.shot,"wide"),focus:Number.isFinite(focus)?Math.min(.85,Math.max(.15,focus)):.5}};
 }
-function normalizeSegments(input:unknown,cast:StoryCharacter[]):NarrationSegment[]|null {
-  if(!Array.isArray(input))return null;
+function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[]):NarrationSegment[]|null {
+  if(!Array.isArray(input)||input.length<MIN_SEGMENTS||input.length>MAX_SEGMENTS)return null;
   const out:NarrationSegment[]=[];
   for(const item of input.slice(0,MAX_SEGMENTS)){
     if(!item||typeof item!=="object")continue;
     const rec=item as Record<string,unknown>; const text=typeof rec.text==="string"?rec.text.trim():"";
     if(!text)continue;
     const stage=normalizeStage(rec,cast);
-    out.push({moveIndex:0,text,actors:stage.actors,props:stage.props,environment:stage.environment,camera:stage.camera});
+    const requestedIndex=Number(rec.moveIndex);
+    const defaultIndex=Math.round((out.length/Math.max(1,input.length-1))*Math.max(0,positions.length-1));
+    const moveIndex=Number.isInteger(requestedIndex)?Math.min(positions.length-1,Math.max(0,requestedIndex)):defaultIndex;
+    out.push({moveIndex,text,fen:positions[moveIndex]??positions[0],actors:stage.actors,props:stage.props,environment:stage.environment,camera:stage.camera});
   }
   return out.length<MIN_SEGMENTS?null:out;
 }
 
-function buildPrompt(opts:GenerateOptions):string {
-  const minWords=Math.round(opts.targetSeconds*2.2),maxWords=Math.round(opts.targetSeconds*3.0);
-  return `You are the writer, storyboard artist and animation director for a daily chess storytelling channel.
+function buildPrompt(opts:GenerateOptions,feedback=""):string {
+  const minWords=Math.round(opts.targetSeconds*2.0),maxWords=Math.round(opts.targetSeconds*2.7);
+  return `You are the writer, storyboard artist and animation director for CHECKMAÎTRÉX MEDIA. Brand identity: Chess Stories. Human Minds. Extraordinary Games.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
 NOVELTY NUDGE: ${opts.seed}
+PREVIOUS VALIDATION FEEDBACK: ${feedback || "(none)"}
+Correct every issue listed in the previous feedback before returning the next plan.
 Do not reuse these published titles:
 ${opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n")||"- (none yet)"}
 
@@ -136,14 +144,19 @@ Return ONLY JSON:
 {
  "title":"specific title, max 60 chars",
  "subtitle":"max 90 chars",
+ "startFen":null,
+ "moves":["e4","e5","Nf3","Nc6"],
  "cast":[{"id":"hero","color":"#f6821f","height":1.0},{"id":"rival","color":"#4a9eda","height":1.05}],
- "segments":[{"text":"spoken narration","environment":"hall",
+ "segments":[{"moveIndex":0,"text":"spoken narration","environment":"hall",
  "camera":{"shot":"medium","focus":0.4},
  "actors":[{"id":"hero","x":0.3,"pose":"sit","arms":"reach","motion":"still","face":"right"}],
  "props":["table","board"]}]
 }
 Rules:
-- segments: ${MIN_SEGMENTS} to ${MAX_SEGMENTS}; each text has 1-2 spoken sentences.
+- segments: 8 to 40; each text has 1-2 spoken sentences.
+- Also return a legal chess game as 4-40 SAN moves, starting from startFen=null (standard chess position) unless a valid FEN is essential to the story.
+- Every segment must have moveIndex from 0 to the number of moves; distribute indices through the game so the board position visibly progresses.
+- The SAN line must be legal, coherent, and replayable. Do not invent illegal moves.
 - Total narration: ${minWords} to ${maxWords} words, approximately ${opts.targetSeconds} seconds.
 - First segment hooks immediately. No welcome or video introduction.
 - 1-3 actors and 0-3 props per segment. Actor ids must exist in cast.
@@ -153,37 +166,65 @@ Rules:
 - No stage directions inside narration text. Output valid JSON only.`;
 }
 
-const FALLBACK_STORY:Array<{text:string;actors:Array<Omit<StageActor,"id">>;props:string[]}>= [
-{text:"In a crowded hall in 1851, a young man sat down at a chessboard with nothing to lose.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board","crowd"]},
-{text:"Nobody in the room knew his name. Nobody expected him to last an hour.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["crowd"]},
-{text:"His opponent was famous, feared, and completely certain of the result.",actors:[{x:0.6,pose:"stand",arms:"crossed",motion:"still",face:"left"}],props:["crowd"]},
-{text:"The first moves were ordinary. Quiet. Almost disappointing to the crowd.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"sit",arms:"reach",motion:"bob",face:"left"}],props:["table","board"]},
-{text:"Then the young man did something no one in that hall had ever seen.",actors:[{x:0.35,pose:"lean",arms:"point",motion:"still",face:"right"}],props:["table","board"]},
-{text:"He gave away a piece. Deliberately. Without a moment of hesitation.",actors:[{x:0.35,pose:"lean",arms:"reach",motion:"still",face:"right"}],props:["table","board"]},
-{text:"The hall went silent. His opponent leaned forward and studied the board.",actors:[{x:0.65,pose:"lean",arms:"chin",motion:"still",face:"left"}],props:["table","board","crowd"]},
-{text:"What followed was not a game of chess. It was a confession.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["bubble"]},
-{text:"Every move seemed to say the same thing: I have already seen how this ends.",actors:[{x:0.35,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"slump",arms:"down",motion:"still",face:"left"}],props:["table","board"]},
-{text:"The famous man defended well. It did not matter.",actors:[{x:0.7,pose:"slump",arms:"down",motion:"tremble",face:"left"}],props:["clock"]},
-{text:"Piece by piece, his position was taken apart in plain sight.",actors:[{x:0.3,pose:"sit",arms:"reach",motion:"bob",face:"right"},{x:0.7,pose:"slump",arms:"down",motion:"still",face:"left"}],props:["table","board"]},
-{text:"The crowd stopped whispering. Some of them stopped breathing.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"still",face:"right"}],props:["crowd"]},
-{text:"By the end, the famous man was staring at a board he no longer understood.",actors:[{x:0.7,pose:"slump",arms:"chin",motion:"still",face:"left"}],props:["table","board"]},
-{text:"He offered his hand before the final move was even played.",actors:[{x:0.35,pose:"stand",arms:"reach",motion:"still",face:"right"},{x:0.65,pose:"stand",arms:"reach",motion:"still",face:"left"}],props:[]},
-{text:"The young man stood, bowed, and walked out before anyone could ask his name.",actors:[{x:0.5,pose:"stand",arms:"down",motion:"walk",face:"right"}],props:["crowd"]},
-{text:"For years afterward, people argued about who he was. Nobody ever proved it.",actors:[{x:0.5,pose:"stand",arms:"crossed",motion:"still",face:"right"}],props:["bubble"]},
-];
+const RESPONSE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    title: { type: "string", minLength: 8, maxLength: 60 },
+    subtitle: { type: "string", maxLength: 90 },
+    startFen: { type: ["string", "null"] },
+    moves: { type: "array", minItems: 4, maxItems: 40, items: { type: "string" } },
+    cast: {
+      type: "array", minItems: 1, maxItems: 6,
+      items: {
+        type: "object", additionalProperties: false,
+        properties: {
+          id: { type: "string" }, color: { type: "string" }, height: { type: "number" }
+        },
+        required: ["id", "color", "height"]
+      }
+    },
+    segments: {
+      type: "array", minItems: 8, maxItems: 40,
+      items: {
+        type: "object", additionalProperties: false,
+        properties: {
+          moveIndex: { type: "integer", minimum: 0, maximum: 40 },
+          text: { type: "string", minLength: 12, maxLength: 500 },
+          environment: { type: "string", enum: ["hall", "castle", "street", "room", "arena", "outdoor", "void"] },
+          camera: {
+            type: "object", additionalProperties: false,
+            properties: {
+              shot: { type: "string", enum: ["wide", "two", "medium", "group", "close"] },
+              focus: { type: "number" }
+            },
+            required: ["shot", "focus"]
+          },
+          actors: { type: "array", maxItems: 3, items: { type: "object" } },
+          props: { type: "array", maxItems: 3, items: { type: "string" } }
+        },
+        required: ["moveIndex", "text", "environment", "camera", "actors", "props"]
+      }
+    }
+  },
+  required: ["title", "subtitle", "startFen", "moves", "cast", "segments"]
+};
 
-function fallbackContent():GeneratedContent {
-  const cast:StoryCharacter[]=[{id:"hero",color:"#f6821f",height:1},{id:"rival",color:"#4a9eda",height:1.05}];
-  return {title:"The man who walked out",subtitle:"A chess story with no name attached",
-    topicKey:"the-man-who-walked-out",cast,
-    segments:FALLBACK_STORY.map((s,i)=>({moveIndex:0,text:s.text,
-      actors:s.actors.map((a,j)=>({...a,id:j===0?"hero":"rival"})),
-      props:s.props,environment:i<4?"hall":i<12?"arena":"street",
-      camera:{shot:i%4===0?"wide":i%4===1?"medium":"two",focus:.5}})),
-    contentSource:"fallback",attempts:0};
+function parseModelResponse(value: unknown): RawPlan | null {
+  if (typeof value === "string") return extractJson(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const response = (value as Record<string, unknown>).response;
+  if (response && typeof response === "object" && !Array.isArray(response)) return response as RawPlan;
+  if (typeof response === "string") return extractJson(response);
+  return null;
 }
 
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
+  const targetSeconds=Math.round(opts.targetSeconds);
+  if(!Number.isFinite(targetSeconds)||targetSeconds<60||targetSeconds>300){
+    throw new Error("targetSeconds must be between 60 and 300 seconds");
+  }
+  const safeOpts={...opts,targetSeconds};
   let feedback="";
   for(let attempt=0;attempt<MAX_ATTEMPTS;attempt+=1){
     if(feedback)console.warn(`generate: attempt ${attempt} rejected — ${feedback}`);
@@ -192,27 +233,41 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     try{
       const res=(await env.AI.run(MODEL as never,{
         messages:[
-          {role:"system",content:"You output only valid JSON. No markdown, no commentary."},
-          {role:"user",content:buildPrompt(opts)},
+          {role:"system",content:"You are a chess story writer and legal chess-game composer. Return only the required structured JSON. Never invent historical facts."},
+          {role:"user",content:buildPrompt(safeOpts,feedback)},
         ],
-        temperature,max_tokens:4096,
+        response_format:{type:"json_schema",json_schema:RESPONSE_SCHEMA},
+        temperature,max_tokens:8192,
       } as never)) as unknown as {response?:string};
-      raw=extractJson(res?.response??"");
-    }catch(err){feedback=`the model call failed (${(err as Error).message})`;continue;}
+      raw=parseModelResponse(res);
+    }catch(err){feedback=`the model call failed (${err instanceof Error ? err.message : String(err)})`;continue;}
     if(!raw){feedback="your reply was not parseable JSON";continue;}
     const title=typeof raw.title==="string"?raw.title.trim():"";
-    if(!title||title.length>90){feedback="title missing or longer than 90 characters";continue;}
+    if(!title||title.length>60){feedback="title missing or longer than 60 characters";continue;}
     const near=closest(title,opts.recentTitles);
     if(near.score>=SIMILARITY_LIMIT){
       feedback=`title "${title}" is too close to the already-published "${near.title}"`;continue;
     }
+    const startFen=typeof raw.startFen==="string"&&raw.startFen.trim()?raw.startFen.trim():null;
+    const moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
+    const chessValidation=validateLine(startFen,moves);
+    if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}`;continue;}
     const cast=normalizeCast(raw.cast);
-    const segments=normalizeSegments(raw.segments,cast);
-    if(!segments){feedback=`segments must be ${MIN_SEGMENTS} to ${MAX_SEGMENTS} objects with a text field`;continue;}
-    const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim().slice(0,120):"";
-    return {title,subtitle,topicKey:slugify(title),cast,segments,
+    const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[]);
+    if(!segments){feedback="segments must be 8 to 40 objects with a text field";continue;}
+    const wordCount=segments.reduce((total,segment)=>total+segment.text.split(/\s+/).filter(Boolean).length,0);
+    // Keep runtime validation aligned with the narration rate requested in the prompt (2.0–2.7 words/sec).
+    const minWords=Math.round(targetSeconds*2.0),maxWords=Math.round(targetSeconds*2.7);
+    if(wordCount<minWords||wordCount>maxWords){feedback=`narration word count ${wordCount} is outside the ${minWords}-${maxWords} range`;continue;}
+    const invalidSentenceCount=segments.findIndex(segment=>{
+      const count=(segment.text.match(/[.!?](?:["')\]]?)(?:\s|$)/g)??[]).length;
+      return count<1||count>2;
+    });
+    if(invalidSentenceCount>=0){feedback=`segment ${invalidSentenceCount+1} must contain 1-2 complete spoken sentences`;continue;}
+    const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim().slice(0,90):"";
+    return {title,subtitle,topicKey:slugify(title),cast,segments,startFen,moves,
       contentSource:"llm",attempts:attempt+1};
   }
-  console.warn(`generate: falling back after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  return fallbackContent();
+  console.error(`generate: failed after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
+  throw new Error(`AI video content generation failed quality validation after ${MAX_ATTEMPTS} attempts: ${feedback}`);
 }
