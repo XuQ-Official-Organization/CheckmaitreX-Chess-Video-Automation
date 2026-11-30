@@ -74,12 +74,41 @@ jobs:
           WORKER_URL: ${{ steps.worker.outputs.url }}
         run: |
           set -euo pipefail
-          curl --fail-with-body -sS "$WORKER_URL/health" |
-            jq -e '.ok == true and .service == "video-only"'
-          STATUS=$(curl -sS -o /tmp/unauthorized.json -w '%{http_code}' "$WORKER_URL/jobs")
-          test "$STATUS" = "401"
-          jq -e '.error == "unauthorized"' /tmp/unauthorized.json
-          curl --fail-with-body -sS "$WORKER_URL/jobs" \
+          healthy=false
+          for attempt in {1..12}; do
+            if curl --connect-timeout 3 --max-time 5 -fsS "$WORKER_URL/health" -o /tmp/health.json \
+              && jq -e '.ok == true and .service == "video-only"' /tmp/health.json >/dev/null; then
+              healthy=true
+              break
+            fi
+            echo "Health check not ready (attempt $attempt/12); retrying in 5 seconds."
+            sleep 5
+          done
+          if [ "$healthy" != true ]; then
+            echo "Worker health check did not become ready within approximately 120 seconds." >&2
+            cat /tmp/health.json 2>/dev/null || true
+            exit 1
+          fi
+          cat /tmp/health.json
+
+          assert_unauthorized() {
+            local path="$1"
+            local method="$2"
+            local status
+            status=$(curl --connect-timeout 5 --max-time 15 -sS -o /tmp/unauthorized.json -w '%{http_code}' \
+              -X "$method" "$WORKER_URL$path")
+            test "$status" = "401"
+            jq -e '.error == "unauthorized"' /tmp/unauthorized.json >/dev/null
+          }
+
+          assert_unauthorized "/jobs" "GET"
+          assert_unauthorized "/videos" "GET"
+          assert_unauthorized "/api/jobs?slot=0" "POST"
+          assert_unauthorized "/api/jobs/smoke-test-id" "GET"
+          assert_unauthorized "/api/jobs/smoke-test-id/complete" "POST"
+          assert_unauthorized "/api/jobs/smoke-test-id/fail" "POST"
+
+          curl --connect-timeout 5 --max-time 15 --fail-with-body -sS "$WORKER_URL/jobs" \
             -H "x-api-token: $VIDEO_API_TOKEN" | jq -e 'type == "array"'
-          curl --fail-with-body -sS "$WORKER_URL/videos" \
+          curl --connect-timeout 5 --max-time 15 --fail-with-body -sS "$WORKER_URL/videos" \
             -H "x-api-token: $VIDEO_API_TOKEN" | jq -e 'type == "array"'
