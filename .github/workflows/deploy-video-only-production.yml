@@ -49,14 +49,14 @@ jobs:
       - name: Typecheck Worker
         run: npm run typecheck
 
+      - name: Deploy dedicated video-only production Worker
+        run: npx wrangler deploy --config wrangler.jsonc
+
       - name: Configure the dedicated Worker API secret
         shell: bash
         run: |
           set -euo pipefail
           printf '%s' "$VIDEO_API_TOKEN" | npx wrangler secret put VIDEO_API_TOKEN --config wrangler.jsonc
-
-      - name: Deploy dedicated video-only production Worker
-        run: npx wrangler deploy --config wrangler.jsonc
 
       - name: Resolve production workers.dev URL
         id: worker
