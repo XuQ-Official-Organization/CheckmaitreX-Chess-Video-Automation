@@ -31,13 +31,6 @@
     "VIDEO_HEIGHT": "1080",
     "FPS": "30",
     "TARGET_DURATION_SEC": "150",
-    "VERTICAL_SHORT_MAX_SEC": "175",
-
-    // Public origin used to build the video URLs that platforms pull from.
-    "PUBLIC_BASE_URL": "https://chess-video-automation.chess-video-automation.workers.dev",
-
-    // true  = post automatically, you monitor afterwards
-    // false = every video waits for Approve on /review
-    "AUTO_APPROVE": "true"
+    "VERTICAL_SHORT_MAX_SEC": "175"
   }
 }
