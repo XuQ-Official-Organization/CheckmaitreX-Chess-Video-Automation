@@ -54,7 +54,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     "SELECT id, day, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
-    .first<{ id: string; payload: string; status: string; updated_at: string }>();
+    .first<{ id: string; day: string; payload: string; status: string; updated_at: string }>();
 
   if (existingVideo && !existing) {
     throw new Error(
