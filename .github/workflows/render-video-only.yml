@@ -144,6 +144,8 @@ jobs:
           gh release upload "$TAG" work/landscape.mp4 work/vertical.mp4 --clobber
           if [ -s work/vertical_short.mp4 ]; then
             gh release upload "$TAG" work/vertical_short.mp4 --clobber
+          else
+            gh release delete-asset "$TAG" vertical_short.mp4 --yes >/dev/null 2>&1 || true
           fi
           RELEASE_URL=$(gh release view "$TAG" --json url --jq '.url')
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
