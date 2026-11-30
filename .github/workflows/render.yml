@@ -52,8 +52,11 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
           MANUAL_SLOT: ${{ github.event.inputs.slot }}
-          GITHUB_OUTPUT: ${{ github.output }}
-        run: python3 scripts/resolve_render_slot.py
+        run: >-
+          python3 scripts/resolve_render_slot.py
+          --event-name "${EVENT_NAME}"
+          --schedule "${EVENT_SCHEDULE}"
+          --manual-slot "${MANUAL_SLOT}"
 
       - name: Request a job from the Worker
         id: job
