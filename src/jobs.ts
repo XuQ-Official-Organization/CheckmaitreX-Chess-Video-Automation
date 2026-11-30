@@ -29,7 +29,8 @@ function isValidVideoPayload(payload: StoredPayload): boolean {
     && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
     && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40
     && payload.segments.every((segment) =>
-      Number.isInteger(segment.moveIndex)
+      Boolean(segment && typeof segment === "object")
+      && Number.isInteger(segment.moveIndex)
       && typeof segment.fen === "string"
       && segment.fen.trim().length > 0
       && typeof segment.text === "string"
