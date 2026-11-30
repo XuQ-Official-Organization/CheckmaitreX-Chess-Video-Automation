@@ -85,5 +85,6 @@ export interface RenderResult {
     status: string;
     landscape?: { width: number; height: number; fps: number; durationSec: number; audio: boolean };
     vertical?: { width: number; height: number; fps: number; durationSec: number; audio: boolean };
+    verticalShort?: { width: number; height: number; fps: number; durationSec: number; audio: boolean } | null;
   };
 }
