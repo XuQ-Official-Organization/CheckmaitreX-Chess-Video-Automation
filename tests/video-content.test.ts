@@ -79,6 +79,33 @@ async function testStringResponseShape() {
   assert(result.segments.length === 8, "all eight narration scenes should be retained");
 }
 
+async function testRejectedResponseFeedsFeedbackIntoRetry() {
+  let calls = 0;
+  let secondPrompt = "";
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        calls += 1;
+        const request = options as { messages: Array<{ role: string; content: string }> };
+        if (calls === 2) secondPrompt = request.messages.find((message) => message.role === "user")?.content ?? "";
+        return {
+          response: calls === 1
+            ? makePlan(["e4", "e5", "Nf3", "Qh9"])
+            : makePlan(["e4", "e5", "Nf3", "Nc6"]),
+        };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.attempts === 2, "the second attempt should repair the rejected first plan");
+  assert(secondPrompt.includes("chess line rejected"), "the next prompt must include the actual validation feedback");
+}
+
 async function testIllegalChessLineFailsClosed() {
   const env = {
     AI: {
@@ -102,6 +129,7 @@ async function testIllegalChessLineFailsClosed() {
 async function main() {
   await testStructuredResponseObject();
   await testStringResponseShape();
+  await testRejectedResponseFeedsFeedbackIntoRetry();
   await testIllegalChessLineFailsClosed();
   console.log("Video content tests passed.");
 }
