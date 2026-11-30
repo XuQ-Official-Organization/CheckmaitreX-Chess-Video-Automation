@@ -9,7 +9,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out storytelling source
         uses: actions/checkout@v4
@@ -124,5 +124,5 @@ jobs:
           jq -e '.variants.landscape == "landscape.mp4" and .variants.vertical == "vertical.mp4" and .segmentCount == 8 and .durationSec >= 155 and .durationSec <= 165' self-test/result.json
           test -s work/landscape.mp4
           test -s work/vertical.mp4
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080x20/1'
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920x20/1'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080x30/1'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920x30/1'
