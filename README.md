@@ -27,7 +27,8 @@ The existing `chess-video-db` belongs to the legacy production application and c
 6. Stores a render job in D1.
 7. Uses GitHub Actions and FFmpeg/Pillow to render landscape and vertical MP4 variants with local Piper narration.
 8. Checks duration, dimensions, frame rate, audio, narration levels, and caption fit.
-9. Records the QA result and video metadata only after the render passes validation.
+9. Records the QA result, video metadata, and the GitHub Actions run link only after the render passes validation.
+10. Retains generated MP4 artifacts for up to 90 days. Open the recorded Actions run link and download the available variants from its Artifacts section.
 
 ## Editorial programme
 
