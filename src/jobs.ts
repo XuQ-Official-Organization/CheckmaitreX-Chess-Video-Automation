@@ -1,13 +1,7 @@
 import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
-import { synthesize } from "./content/voiceover";
 
 /** Manila is UTC+8, with no daylight saving. */
 export function manilaDay(now: Date = new Date()): string {
@@ -78,6 +72,9 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     // Reuse the original generated content and embedded narration audio. This
     // avoids creating a duplicate video record when publishing needs a retry.
     const payload = JSON.parse(existing.payload) as StoredPayload;
+    if (payload.contentSource !== "llm") {
+      throw new Error("Refusing to render a legacy fallback or unverified content payload.");
+    }
     const now = new Date().toISOString();
     await env.DB.prepare(
       "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
@@ -103,19 +100,15 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
   });
 
   const jobId = crypto.randomUUID();
-  const segments: RenderSegment[] = [];
-  for (const seg of content.segments) {
-    const audio = await synthesize(env, seg.text);
-    segments.push({ ...seg, audioBase64: toBase64(audio) });
-  }
+  const segments: RenderSegment[] = content.segments;
 
   const payload: StoredPayload = {
     jobId,
     title: content.title,
     subtitle: content.subtitle,
     brand: env.BRAND_NAME,
-    startFen: null,
-    moves: [],
+    startFen: content.startFen,
+    moves: content.moves,
     cast: content.cast,
     segments,
     outputPrefix: `videos/${jobId}`,
@@ -165,6 +158,16 @@ export async function completeJob(
   if (!job) throw new Error(`unknown job ${jobId}`);
 
   const payload = JSON.parse(String(job.payload)) as StoredPayload;
+  const qa = result.quality;
+  const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
+  const validQa = qa?.status === "PASS"
+    && qa.landscape?.width === 1920 && qa.landscape?.height === 1080
+    && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
+    && qa.landscape.audio === true && qa.vertical.audio === true
+    && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
+    && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
+    && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
+  if (!validQa) throw new Error("Video QA failed: refusing to complete or auto-approve an unverified render.");
   const reviewStatus = env.AUTO_APPROVE === "true" ? "approved" : "pending";
   const now = new Date().toISOString();
 
