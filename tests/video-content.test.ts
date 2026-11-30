@@ -1,0 +1,105 @@
+import { generateContent } from "../src/content/generate.js";
+import { ANGLES } from "../src/content/angles.js";
+import type { Env } from "../src/types.js";
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+const texts = [
+  "The challenger entered the hall before sunrise, determined to test a quiet opening idea against the reigning champion.",
+  "Across the board, the champion arranged the pieces and studied the unfamiliar opponent with unusual patience.",
+  "The first moves looked ordinary, yet both players were preparing a deeper positional struggle in the center.",
+  "A central pawn advanced, claiming useful space while the rival developed a knight and prepared a safe castle.",
+  "The crowd noticed the tension as the queen side pieces began to coordinate around a vulnerable central square.",
+  "One precise exchange changed the pawn structure and left a lasting weakness near the middle of the board.",
+  "The challenger used that weakness to improve a rook, increase pressure, and restrict the champion's active pieces.",
+  "After the final sequence, both players examined the position and understood why patience had decided the game.",
+];
+
+function makePlan(moves: string[]) {
+  return {
+    title: "The Quiet Center",
+    subtitle: "A test of patience and position",
+    startFen: null,
+    moves,
+    cast: [
+      { id: "hero", color: "#f6821f", height: 1 },
+      { id: "rival", color: "#4a9eda", height: 1.05 },
+    ],
+    segments: texts.map((text, index) => ({
+      moveIndex: Math.round((index / 7) * 4),
+      text,
+      environment: "hall",
+      camera: { shot: "medium", focus: 0.5 },
+      actors: [
+        { id: "hero", x: 0.3, pose: "sit", arms: "reach", motion: "still", face: "right" },
+        { id: "rival", x: 0.7, pose: "sit", arms: "reach", motion: "still", face: "left" },
+      ],
+      props: ["table", "board"],
+    })),
+  };
+}
+
+async function testStructuredResponseObject() {
+  let captured: Record<string, unknown> | undefined;
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        captured = options as Record<string, unknown>;
+        return { response: makePlan(["e4", "e5", "Nf3", "Nc6"]) };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.contentSource === "llm", "content must be marked as AI generated");
+  assert(result.moves.length === 4, "legal SAN moves must be retained");
+  assert(result.segments[0].fen, "each scene must include a board FEN");
+  assert(result.segments[7].fen !== result.segments[0].fen, "board position must progress");
+  assert(Boolean(captured?.response_format), "Workers AI JSON schema mode must be requested");
+}
+
+async function testStringResponseShape() {
+  const env = {
+    AI: {
+      run: async () => ({ response: JSON.stringify(makePlan(["e4", "e5", "Nf3", "Nc6"])) }),
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.segments.length === 8, "all eight narration scenes should be retained");
+}
+
+async function testIllegalChessLineFailsClosed() {
+  const env = {
+    AI: {
+      run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }),
+    },
+  } as unknown as Env;
+  let rejected = false;
+  try {
+    await generateContent(env, {
+      angle: ANGLES[0],
+      seed: "test seed",
+      recentTitles: [],
+      targetSeconds: 60,
+    });
+  } catch (error) {
+    rejected = String(error).includes("failed quality validation");
+  }
+  assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
+}
+
+await testStructuredResponseObject();
+await testStringResponseShape();
+await testIllegalChessLineFailsClosed();
+console.log("Video content tests passed.");
