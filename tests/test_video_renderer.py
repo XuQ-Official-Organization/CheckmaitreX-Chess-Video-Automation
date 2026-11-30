@@ -40,6 +40,13 @@ class VideoRendererTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cannot fit without truncation"):
             renderer.fit_narration_text(draw, narration, 1740, 3, 44)
 
+    def test_single_unbroken_caption_word_cannot_overflow_the_frame(self):
+        image = Image.new("RGB", (1920, 1080))
+        draw = ImageDraw.Draw(image)
+        narration = "unusuallylongword" * 100
+        with self.assertRaisesRegex(RuntimeError, "cannot fit without truncation"):
+            renderer.fit_narration_text(draw, narration, 1740, 3, 44)
+
     def test_silence_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "silence.wav"
