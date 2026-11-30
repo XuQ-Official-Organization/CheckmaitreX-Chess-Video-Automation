@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render story-specific environments, consistent cast, camera moves and transitions."""
 import base64,json,os,shutil,subprocess,sys,wave,math,struct
+from urllib.request import urlopen
 from fractions import Fraction
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
@@ -148,6 +149,14 @@ def ensure_piper_voice(work):
         run([sys.executable, "-m", "piper.download_voices", PIPER_VOICE, "--download-dir", str(voice_dir)])
     if not model.is_file() or model.stat().st_size < 1_000_000 or not config.is_file():
         raise RuntimeError("Piper voice download did not produce a complete model and config")
+    model_card = voice_dir / "MODEL_CARD.en_US-ljspeech-high"
+    if not model_card.is_file() or model_card.stat().st_size == 0:
+        card_url = "https://huggingface.co/rhasspy/piper-voices/raw/main/en/en_US/ljspeech/high/MODEL_CARD"
+        try:
+            with urlopen(card_url, timeout=30) as response:
+                model_card.write_bytes(response.read())
+        except Exception as exc:
+            raise RuntimeError(f"Could not verify and retain the Piper voice MODEL_CARD: {exc}") from exc
     return model
 
 def synthesize_segment(text, output, model):
