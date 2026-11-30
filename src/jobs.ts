@@ -164,6 +164,9 @@ export async function completeJob(
     && qa.landscape?.width === 1920 && qa.landscape?.height === 1080
     && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
     && qa.landscape.audio === true && qa.vertical.audio === true
+    && qa.landscape.fps === payload.fps && qa.vertical.fps === payload.fps
+    && typeof result.variants?.landscape === "string" && result.variants.landscape.length > 0
+    && typeof result.variants?.vertical === "string" && result.variants.vertical.length > 0
     && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
     && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
     && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
