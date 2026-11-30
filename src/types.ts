@@ -7,7 +7,7 @@ export interface Env {
   FPS: string;
   TARGET_DURATION_SEC: string;
   VERTICAL_SHORT_MAX_SEC: string;
-  REVIEW_TOKEN?: string;
+  VIDEO_API_TOKEN?: string;
 }
 
 export interface StoryCharacter {
