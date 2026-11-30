@@ -63,6 +63,7 @@ export interface RenderResult {
     vertical: string;
     verticalShort: string | null;
   };
+  artifactRunUrl: string;
   files?: {
     landscape: string;
     vertical: string;
