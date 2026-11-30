@@ -14,7 +14,7 @@ jobs:
       - name: Check out storytelling source
         uses: actions/checkout@v4
         with:
-          ref: restore/pre-quality-request-c862422
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -26,6 +26,12 @@ jobs:
 
       - name: Typecheck Worker
         run: npx tsc --noEmit
+
+      - name: Compile and run video content tests
+        run: |
+          npx tsc tests/video-content.test.ts src/content/generate.ts src/content/validate.ts src/content/angles.ts src/types.ts --target ES2022 --module commonjs --moduleResolution node --outDir .test-dist --lib ES2022,DOM --skipLibCheck --types @cloudflare/workers-types
+          echo '{"type":"commonjs"}' > .test-dist/package.json
+          node .test-dist/tests/video-content.test.js
 
       - name: Set up Python
         uses: actions/setup-python@v5
