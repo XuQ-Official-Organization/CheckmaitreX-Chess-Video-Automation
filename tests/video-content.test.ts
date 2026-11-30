@@ -99,7 +99,14 @@ async function testIllegalChessLineFailsClosed() {
   assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
 }
 
-await testStructuredResponseObject();
-await testStringResponseShape();
-await testIllegalChessLineFailsClosed();
-console.log("Video content tests passed.");
+async function main() {
+  await testStructuredResponseObject();
+  await testStringResponseShape();
+  await testIllegalChessLineFailsClosed();
+  console.log("Video content tests passed.");
+}
+
+void main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
