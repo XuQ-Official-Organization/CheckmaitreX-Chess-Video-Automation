@@ -5,6 +5,7 @@ import tempfile
 import wave
 from pathlib import Path
 import unittest
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 RENDER_DIR = ROOT / "render"
@@ -19,6 +20,25 @@ class VideoRendererTests(unittest.TestCase):
     def test_video_duration_policy_is_one_to_five_minutes(self):
         self.assertEqual(renderer.MIN_VIDEO_DURATION, 60.0)
         self.assertEqual(renderer.MAX_VIDEO_DURATION, 300.0)
+
+    def test_narration_caption_is_never_silently_truncated(self):
+        image = Image.new("RGB", (1920, 1080))
+        draw = ImageDraw.Draw(image)
+        narration = (
+            "The challenger studied the position carefully before choosing a quiet move. "
+            "The decision changed the balance and gave the opponent a difficult problem."
+        )
+        body, lines = renderer.fit_narration_text(draw, narration, 1740, 3, 44)
+        self.assertLessEqual(len(lines), 3)
+        self.assertEqual(" ".join(lines), narration)
+        self.assertGreaterEqual(body.size, 28)
+
+    def test_caption_that_cannot_fit_is_rejected_instead_of_cut(self):
+        image = Image.new("RGB", (1920, 1080))
+        draw = ImageDraw.Draw(image)
+        narration = " ".join(["unusuallylongword" * 8] * 100)
+        with self.assertRaisesRegex(RuntimeError, "cannot fit without truncation"):
+            renderer.fit_narration_text(draw, narration, 1740, 3, 44)
 
     def test_silence_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
