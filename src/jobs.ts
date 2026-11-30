@@ -162,6 +162,9 @@ export async function completeJob(
     .bind(jobId)
     .first<Record<string, unknown>>();
   if (!job) throw new Error(`unknown job ${jobId}`);
+  if (job.status !== "pending") {
+    throw new Error(`job cannot be completed from status "${String(job.status)}"`);
+  }
 
   const payload = JSON.parse(String(job.payload)) as StoredPayload;
   if (!isValidVideoPayload(payload)) {
@@ -237,7 +240,7 @@ export async function completeJob(
 }
 
 export async function failJob(env: Env, jobId: string, error: string): Promise<void> {
-  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
     .bind(error.slice(0, 2000), new Date().toISOString(), jobId)
     .run();
 }
