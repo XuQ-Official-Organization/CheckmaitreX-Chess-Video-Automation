@@ -11,7 +11,7 @@
 
   // No Containers, no Durable Objects, no Workflows.
   // Everything here runs on the Workers FREE plan.
-  // Rendering happens in GitHub Actions (see .github/workflows/render.yml).
+  // Video rendering and temporary artifact delivery happen in GitHub Actions.
 
   "d1_databases": [
     {
