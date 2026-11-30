@@ -73,7 +73,7 @@ async function readLimitedText(request: Request, maxBytes: number): Promise<stri
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
+    const path = url.pathname.length > 1 ? url.pathname.replace(/\\/+$/, "") : "/";
     const method = request.method.toUpperCase();
 
     try {
@@ -82,7 +82,7 @@ export default {
           service: "checkmaitrex-video-only",
           brand: env.BRAND_NAME,
           day: manilaDay(),
-          delivery: "github-actions-artifact",
+          delivery: "github-release-assets",
           endpoints: ["/health", "/api/jobs", "/api/jobs/:id", "/api/jobs/:id/complete", "/api/jobs/:id/fail", "/jobs", "/videos"],
         });
       }
@@ -96,7 +96,7 @@ export default {
         return json(await startJob(env, slot));
       }
 
-      const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
+      const jobMatch = path.match(/^\\/api\\/jobs\\/([^/]+)$/);
       if (jobMatch && method === "GET") {
         if (!(await authorized(request, env))) return unauthorized();
         const row = await env.DB.prepare(
@@ -106,7 +106,7 @@ export default {
         return json(row);
       }
 
-      const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
+      const completeMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/complete$/);
       if (completeMatch && method === "POST") {
         if (!(await authorized(request, env))) return unauthorized();
         const rawBody = await readLimitedText(request, 64 * 1024);
@@ -123,7 +123,7 @@ export default {
         return json(await completeJob(env, completeMatch[1], body));
       }
 
-      const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
+      const failMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/fail$/);
       if (failMatch && method === "POST") {
         if (!(await authorized(request, env))) return unauthorized();
         const rawBody = await readLimitedText(request, 8 * 1024);
