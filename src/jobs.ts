@@ -14,7 +14,7 @@ function dayIndex(day: string): number {
 
 /** The payload as stored in D1 — RenderPayload plus the fields the video row needs. */
 export interface StoredPayload extends RenderPayload {
-  contentSource: "llm" | "fallback";
+  contentSource: "llm";
   seed: string;
 }
 
@@ -165,6 +165,13 @@ export async function completeJob(
     && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
     && qa.landscape.audio === true && qa.vertical.audio === true
     && qa.landscape.fps === payload.fps && qa.vertical.fps === payload.fps
+    && Math.abs(qa.landscape.durationSec - result.durationSec) <= 0.75
+    && Math.abs(qa.vertical.durationSec - result.durationSec) <= 0.75
+    && (!result.variants.verticalShort || (
+      qa.verticalShort?.width === 1080 && qa.verticalShort?.height === 1920
+      && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
+      && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
+    ))
     && typeof result.variants?.landscape === "string" && result.variants.landscape.length > 0
     && typeof result.variants?.vertical === "string" && result.variants.vertical.length > 0
     && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
