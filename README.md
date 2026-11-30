@@ -27,8 +27,8 @@ The existing `chess-video-db` belongs to the legacy production application and c
 6. Stores a render job in D1.
 7. Uses GitHub Actions and FFmpeg/Pillow to render landscape and vertical MP4 variants with local Piper narration.
 8. Checks duration, dimensions, frame rate, audio, narration levels, and caption fit.
-9. Records the QA result, video metadata, and the GitHub Actions run link only after the render passes validation.
-10. Retains generated MP4 artifacts for up to 90 days. Open the recorded Actions run link and download the available variants from its Artifacts section.
+9. Publishes the MP4 variants as GitHub Release assets using a date-and-slot tag.
+10. Records permanent release download URLs and the GitHub Actions run link only after QA passes. The Actions artifact remains a 90-day diagnostic backup.
 
 ## Editorial programme
 
@@ -71,6 +71,8 @@ Protected by `VIDEO_API_TOKEN` using the `x-api-token` header or a Bearer token:
 - `GET /videos` — list recent video metadata.
 
 The API does not accept the legacy `REVIEW_TOKEN` as a substitute for `VIDEO_API_TOKEN`. Missing or invalid API credentials are rejected.
+
+Generated videos are published as assets in this repository's GitHub Releases. This repository is public, so release downloads are public as well; treat generated video content as public-facing media.
 
 ## Required GitHub Actions secrets
 
@@ -124,8 +126,9 @@ The isolated staging deployment workflow is manual-only. It must not be run unle
 - [x] Renderer and narration quality checks implemented.
 - [ ] Latest typecheck, content, API-security, and renderer tests pass after artifact-access changes.
 - [ ] Full-duration synthetic render passes after artifact-access changes.
-- [x] Video artifact retention extended to 90 days.
-- [x] Video records expose the GitHub Actions run link for artifact retrieval.
+- [x] GitHub Actions artifact retained for 90 days as a diagnostic backup.
+- [x] Permanent release-asset delivery implemented in the render workflow.
+- [ ] Verify release-asset upload and public download URLs in a controlled end-to-end run.
 - [ ] Dedicated production D1 database provisioned and approved.
 - [ ] Production Worker configuration bound to that dedicated database.
 - [ ] GitHub Actions production URL and API-token secret names verified.
