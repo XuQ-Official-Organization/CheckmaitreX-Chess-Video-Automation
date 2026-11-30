@@ -36,6 +36,12 @@ jobs:
           echo '{"type":"commonjs"}' > .test-dist/package.json
           node .test-dist/tests/video-content.test.js
 
+      - name: Compile and run Worker API security tests
+        run: |
+          npx tsc tests/video-worker.test.ts src/index.ts src/jobs.ts src/content/generate.ts src/content/validate.ts src/content/angles.ts src/types.ts --target ES2022 --module commonjs --moduleResolution node --outDir .test-dist --lib ES2022,DOM --skipLibCheck --types @cloudflare/workers-types
+          echo '{"type":"commonjs"}' > .test-dist/package.json
+          node .test-dist/tests/video-worker.test.js
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
