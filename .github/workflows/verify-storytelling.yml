@@ -49,6 +49,9 @@ jobs:
       - name: Install renderer dependencies
         run: pip install -r render/requirements.txt
 
+      - name: Run renderer unit tests
+        run: python -m unittest discover -s tests -p 'test_video_renderer.py' -v
+
       - name: Build full-duration synthetic stage payload
         run: |
           set -euo pipefail
