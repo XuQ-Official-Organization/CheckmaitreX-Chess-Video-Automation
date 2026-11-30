@@ -1,0 +1,85 @@
+name: Deploy video-only production Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checkmaitrex-video-only-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-and-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 96ca1d65d1a3c5be5038b636d0ef4986
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
+      WORKER_NAME: checkmaitrex-media-video-automation
+    steps:
+      - name: Check out the approved feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/video-only-pipeline
+
+      - name: Validate deployment credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "CLOUDFLARE_API_TOKEN repository secret is required." >&2
+            exit 1
+          }
+          test "${#VIDEO_API_TOKEN}" -ge 32 || {
+            echo "VIDEO_API_TOKEN repository secret must contain at least 32 characters." >&2
+            exit 1
+          }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck Worker
+        run: npm run typecheck
+
+      - name: Deploy dedicated video-only production Worker
+        run: npx wrangler deploy --config wrangler.jsonc
+
+      - name: Configure the dedicated Worker API secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$VIDEO_API_TOKEN" | npx wrangler secret put VIDEO_API_TOKEN --config wrangler.jsonc
+
+      - name: Resolve production workers.dev URL
+        id: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUBDOMAIN=$(curl --fail-with-body -sS \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -er '.result.subdomain')
+          echo "url=https://$WORKER_NAME.$SUBDOMAIN.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: Verify public health and private-route boundary
+        shell: bash
+        env:
+          WORKER_URL: ${{ steps.worker.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS "$WORKER_URL/health" |
+            jq -e '.ok == true and .service == "video-only"'
+          STATUS=$(curl -sS -o /tmp/unauthorized.json -w '%{http_code}' "$WORKER_URL/jobs")
+          test "$STATUS" = "401"
+          jq -e '.error == "unauthorized"' /tmp/unauthorized.json
+          curl --fail-with-body -sS "$WORKER_URL/jobs" \
+            -H "x-api-token: $VIDEO_API_TOKEN" | jq -e 'type == "array"'
+          curl --fail-with-body -sS "$WORKER_URL/videos" \
+            -H "x-api-token: $VIDEO_API_TOKEN" | jq -e 'type == "array"'
