@@ -200,41 +200,32 @@ export async function completeJob(
 
   // The legacy r2_key column is retained for existing D1 compatibility.
   // It stores only the temporary GitHub Actions artifact URI, never an object-storage key.
-  await env.DB.prepare(
-    `INSERT INTO videos
-       (id, day, slot, angle, topic_key, title, subtitle, r2_key, variants,
-        duration_sec, size_bytes, ply_count, content_source, seed, review_status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(day, slot) DO UPDATE SET
-       r2_key = excluded.r2_key,
-       variants = excluded.variants,
-       duration_sec = excluded.duration_sec,
-       size_bytes = excluded.size_bytes,
-       ply_count = excluded.ply_count`,
-  )
-    .bind(
-      jobId,
-      job.day,
-      job.slot,
-      job.angle,
-      job.topic_key,
-      job.title,
-      job.subtitle,
-      result.variants.landscape,
-      JSON.stringify(result.variants),
-      result.durationSec,
-      result.sizeBytes,
-      payload.moves.length,
-      payload.contentSource,
-      payload.seed,
-      reviewStatus,
-      now,
-    )
-    .run();
-
-  await env.DB.prepare("UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ?")
-    .bind(now, jobId)
-    .run();
+  const committed = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO videos
+         (id, day, slot, angle, topic_key, title, subtitle, r2_key, variants,
+          duration_sec, size_bytes, ply_count, content_source, seed, review_status, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM render_jobs WHERE id = ? AND status = 'pending')
+       ON CONFLICT(day, slot) DO UPDATE SET
+         r2_key = excluded.r2_key,
+         variants = excluded.variants,
+         duration_sec = excluded.duration_sec,
+         size_bytes = excluded.size_bytes,
+         ply_count = excluded.ply_count`,
+    ).bind(
+      jobId, job.day, job.slot, job.angle, job.topic_key, job.title, job.subtitle,
+      result.variants.landscape, JSON.stringify(result.variants), result.durationSec,
+      result.sizeBytes, payload.moves.length, payload.contentSource, payload.seed,
+      reviewStatus, now, jobId,
+    ),
+    env.DB.prepare(
+      "UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(now, jobId),
+  ]);
+  if (committed[1]?.meta?.changes !== 1) {
+    throw new Error("Render job changed state before completion could be committed.");
+  }
 
   return { videoId: jobId, reviewStatus };
 }
