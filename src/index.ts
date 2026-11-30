@@ -56,7 +56,7 @@ export default {
       if (path === "/api/jobs" && method === "POST") {
         if (!authorized(request, env)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
-        if (!Number.isInteger(slot) || slot < 0 || slot > 3) return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
+        if (!Number.isInteger(slot) || slot < 0 || slot > 2) return json({ error: "slot must be 0, 1 or 2" }, 400);
         return json(await startJob(env, slot));
       }
 
