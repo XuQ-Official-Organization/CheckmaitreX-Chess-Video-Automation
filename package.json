@@ -10,7 +10,7 @@
     "db:init": "wrangler d1 execute chess-video-db --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute chess-video-db --local --file=./schema.sql",
     "test:oauth-scopes": "rm -rf .test-dist && tsc tests/oauth-scopes.test.ts src/platforms.ts --target ES2022 --module ES2022 --moduleResolution bundler --outDir .test-dist --lib ES2022 && node .test-dist/tests/oauth-scopes.test.js && rm -rf .test-dist",
-    "test:video-content": "rm -rf .test-dist && tsc tests/video-content.test.ts src/content/generate.ts src/content/angles.ts src/content/validate.ts src/types.ts --types @cloudflare/workers-types --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --outDir .test-dist --lib ES2022 && printf '{\"type\":\"commonjs\"}' > .test-dist/package.json && node .test-dist/tests/video-content.test.js && rm -rf .test-dist"
+    "test:video-content": "npx --yes tsx@4.19.2 tests/video-content.test.ts"
   },
   "dependencies": {
     "chess.js": "^1.0.0"
