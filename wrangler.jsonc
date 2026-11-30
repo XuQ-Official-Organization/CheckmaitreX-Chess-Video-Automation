@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "checkmaitrex-video-only",
+  "name": "checkmaitrex-media-video-automation",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -9,16 +9,16 @@
     "enabled": true
   },
 
-  // No Containers, no Durable Objects, no Workflows.
-  // Deployment is intentionally blocked until a separate video-only D1 database is approved and provisioned.
-  // Do not point this Worker at the production chess-video-db.
+  // Dedicated video-only production resources.
+  // Production D1 was created and initialized separately.
+  // Social publishing and legacy review-token routes are not part of this Worker.
   // Video rendering and temporary artifact delivery happen in GitHub Actions.
 
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "checkmaitrex-video-only-db",
-      "database_id": "REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE"
+      "database_name": "checkmaitrex-media-video-automation-db",
+      "database_id": "1671ea67-9b21-494f-a87c-88460b22fe9f"
     }
   ],
 
@@ -27,7 +27,7 @@
   },
 
   "vars": {
-    "BRAND_NAME": "Daily Chess Lab",
+    "BRAND_NAME": "CheckmaitreX Media",
     "VIDEO_WIDTH": "1920",
     "VIDEO_HEIGHT": "1080",
     "FPS": "30",
