@@ -83,8 +83,8 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       }
     }
 
-    // Reuse the original generated content and embedded narration audio. This
-    // avoids creating a duplicate video record when publishing needs a retry.
+    // Reuse the original generated script and chess-scene payload on render retry.
+    // Local narration is synthesized by the renderer, not by the Worker.
     const payload = JSON.parse(existing.payload) as StoredPayload;
     if (!isValidVideoPayload(payload)) {
       throw new Error("Refusing to render a legacy fallback or incomplete video payload.");
