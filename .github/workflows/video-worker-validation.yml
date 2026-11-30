@@ -24,3 +24,9 @@ jobs:
 
       - name: Typecheck Worker source
         run: npx tsc --noEmit
+
+      - name: Compile and run video content tests
+        run: |
+          npx tsc tests/video-content.test.ts src/content/generate.ts src/content/validate.ts src/content/angles.ts src/types.ts --target ES2022 --module commonjs --moduleResolution node --outDir .test-dist --lib ES2022,DOM --skipLibCheck --types @cloudflare/workers-types
+          echo '{"type":"commonjs"}' > .test-dist/package.json
+          node .test-dist/tests/video-content.test.js
