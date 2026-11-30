@@ -180,8 +180,6 @@ export async function completeJob(
   }
   const qa = result.quality;
   const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
-  const qa = result.quality;
-  const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
   const validQa = qa?.status === "PASS"
     && qa.landscape?.width === 1920 && qa.landscape?.height === 1080
     && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
@@ -207,7 +205,7 @@ export async function completeJob(
   const now = new Date().toISOString();
 
   // The legacy r2_key column is retained for existing D1 compatibility.
-  // It stores the canonical landscape GitHub Release URL, not an object-storage key.
+  // It stores the canonical landscape artifact filename, not an object-storage key.
   const committed = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO videos
