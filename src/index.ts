@@ -4,10 +4,7 @@ import { startJob, completeJob, failJob, manilaDay } from "./jobs";
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
@@ -36,15 +33,11 @@ function unauthorized(): Response {
   return json({ error: "unauthorized", hint: "pass the x-api-token header or a Bearer token" }, 401);
 }
 
-/**
- * Video-only Worker API.
- * No publishing, social-account, OAuth, review, or external-post endpoints.
- * MP4 files are rendered and delivered by GitHub Actions artifacts.
- */
+/** Video-only API. No publishing, social-account, OAuth, or review endpoints. */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const path = url.pathname.length > 1 ? url.pathname.replace(/\\/+$/, "") : "/";
+    const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
     const method = request.method.toUpperCase();
 
     try {
@@ -57,21 +50,17 @@ export default {
           endpoints: ["/health", "/api/jobs", "/api/jobs/:id", "/api/jobs/:id/complete", "/api/jobs/:id/fail", "/jobs", "/videos"],
         });
       }
-
       if (path === "/health" && method === "GET") {
         return json({ ok: true, service: "video-only", day: manilaDay() });
       }
-
       if (path === "/api/jobs" && method === "POST") {
         if (!authorized(request, env)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
-        if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
-          return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
-        }
+        if (!Number.isInteger(slot) || slot < 0 || slot > 3) return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
         return json(await startJob(env, slot));
       }
 
-      const jobMatch = path.match(/^\\/api\\/jobs\\/([^/]+)$/);
+      const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
       if (jobMatch && method === "GET") {
         if (!authorized(request, env)) return unauthorized();
         const row = await env.DB.prepare(
@@ -81,7 +70,7 @@ export default {
         return json(row);
       }
 
-      const completeMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/complete$/);
+      const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
       if (completeMatch && method === "POST") {
         if (!authorized(request, env)) return unauthorized();
         const body = (await request.json()) as RenderResult;
@@ -91,7 +80,7 @@ export default {
         return json(await completeJob(env, completeMatch[1], body));
       }
 
-      const failMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/fail$/);
+      const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
       if (failMatch && method === "POST") {
         if (!authorized(request, env)) return unauthorized();
         const body = (await request.json().catch(() => ({}))) as { error?: string };
@@ -114,7 +103,6 @@ export default {
         ).all();
         return json(rows.results ?? []);
       }
-
       return json({ error: "not found", path }, 404);
     } catch (err) {
       return json({ error: (err as Error).message }, 500);
