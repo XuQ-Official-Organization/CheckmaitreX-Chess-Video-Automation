@@ -1,0 +1,76 @@
+name: Deploy isolated video-only staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-only-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-and-smoke-test:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 96ca1d65d1a3c5be5038b636d0ef4986
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      STAGING_VIDEO_API_TOKEN: ${{ secrets.STAGING_VIDEO_API_TOKEN }}
+      WORKER_NAME: checkmaitrex-video-only-staging
+    steps:
+      - name: Check out the approved feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/video-only-pipeline
+
+      - name: Validate staging-only credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "CLOUDFLARE_API_TOKEN staging environment secret is required." >&2; exit 1; }
+          test -n "$STAGING_VIDEO_API_TOKEN" || { echo "STAGING_VIDEO_API_TOKEN staging environment secret is required." >&2; exit 1; }
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Set staging Worker API token
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$STAGING_VIDEO_API_TOKEN" | npx wrangler secret put VIDEO_API_TOKEN --config wrangler.staging.jsonc
+
+      - name: Deploy isolated staging Worker
+        run: npx wrangler deploy --config wrangler.staging.jsonc
+
+      - name: Resolve staging workers.dev URL
+        id: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUBDOMAIN=$(curl --fail-with-body -sS \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -er '.result.subdomain')
+          echo "url=https://$WORKER_NAME.$SUBDOMAIN.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: Verify health and authentication boundaries
+        shell: bash
+        env:
+          STAGING_URL: ${{ steps.worker.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS "$STAGING_URL/health" | jq -e '.ok == true and .service == "video-only"'
+          STATUS=$(curl -sS -o /tmp/unauthorized.json -w '%{http_code}' "$STAGING_URL/jobs")
+          test "$STATUS" = "401"
+          jq -e '.error == "unauthorized"' /tmp/unauthorized.json
+          curl --fail-with-body -sS "$STAGING_URL/jobs" \
+            -H "x-api-token: $STAGING_VIDEO_API_TOKEN" | jq -e 'type == "array"'
+          curl --fail-with-body -sS "$STAGING_URL/videos" \
+            -H "x-api-token: $STAGING_VIDEO_API_TOKEN" | jq -e 'type == "array"'
