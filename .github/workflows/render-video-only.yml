@@ -6,11 +6,7 @@ on:
       slot:
         description: "Video slot: 0, 1, 2, or 3"
         type: choice
-        options:
-          - "0"
-          - "1"
-          - "2"
-          - "3"
+        options: ["0", "1", "2", "3"]
         required: true
         default: "0"
 
@@ -18,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: video-only-${{ github.event.inputs.slot || 'manual' }}
+  group: video-only-\${{ github.event.inputs.slot || 'manual' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +25,7 @@ jobs:
       - name: Check out the isolated video pipeline
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: \${{ github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -47,9 +43,9 @@ jobs:
       - name: Request a video-generation job
         id: job
         env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
-          SLOT: ${{ github.event.inputs.slot }}
+          WORKER_URL: \${{ secrets.WORKER_URL }}
+          API_TOKEN: \${{ secrets.API_TOKEN }}
+          SLOT: \${{ github.event.inputs.slot }}
         run: |
           set -euo pipefail
           test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing" >&2; exit 1; }
@@ -57,9 +53,9 @@ jobs:
           curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
             -H "x-api-token: $API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)
-          if [ "$STATUS" = "already_published" ]; then
-            echo "skip=existing_record" >> "$GITHUB_OUTPUT"
-            echo "A prior video record exists for this slot; no duplicate was requested."
+          if [ "$STATUS" = "already_rendering" ]; then
+            echo "skip=already_rendering" >> "$GITHUB_OUTPUT"
+            echo "A render for this slot is already active; no duplicate was started."
             exit 0
           fi
           if [ "$STATUS" != "ready" ]; then
@@ -76,26 +72,11 @@ jobs:
         if: steps.job.outputs.skip == ''
         run: python render/render.py payload.json result.json
 
-      - name: Record video-generation metadata
-        if: success() && steps.job.outputs.skip == ''
-        env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: |
-          set -euo pipefail
-          JOB_ID=$(cat job_id)
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/complete" \
-            -H "x-api-token: $API_TOKEN" \
-            -H "content-type: application/json" \
-            --data @result.json -o complete.json
-          cat complete.json
-          jq -e '.videoId and .reviewStatus' complete.json >/dev/null
-
       - name: Upload generated MP4 files
-        if: always() && steps.job.outputs.skip == ''
+        if: success() && steps.job.outputs.skip == ''
         uses: actions/upload-artifact@v4
         with:
-          name: chess-videos-${{ github.run_number }}
+          name: chess-videos-\${{ github.run_number }}
           path: |
             work/landscape.mp4
             work/vertical.mp4
@@ -103,11 +84,40 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      - name: Prepare temporary artifact references
+        if: success() && steps.job.outputs.skip == ''
+        env:
+          RUN_ID: \${{ github.run_id }}
+          RUN_NUMBER: \${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          BASE="github-actions-artifact://runs/$RUN_ID/chess-videos-$RUN_NUMBER"
+          jq --arg base "$BASE" '
+            .variants.landscape = ($base + "/landscape.mp4") |
+            .variants.vertical = ($base + "/vertical.mp4") |
+            .variants.verticalShort = (if .variants.verticalShort then $base + "/vertical_short.mp4" else null end)
+          ' result.json > artifact-result.json
+
+      - name: Record video-generation metadata
+        if: success() && steps.job.outputs.skip == ''
+        env:
+          WORKER_URL: \${{ secrets.WORKER_URL }}
+          API_TOKEN: \${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          JOB_ID=$(cat job_id)
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/complete" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @artifact-result.json -o complete.json
+          cat complete.json
+          jq -e '.videoId and .reviewStatus == "generated"' complete.json >/dev/null
+
       - name: Report render failure
         if: failure() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          API_TOKEN: ${{ secrets.API_TOKEN }}
+          WORKER_URL: \${{ secrets.WORKER_URL }}
+          API_TOKEN: \${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id 2>/dev/null || echo "")
