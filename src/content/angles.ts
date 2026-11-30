@@ -53,7 +53,7 @@ export const ANGLES: Angle[] = [
 
 /** day is the YYYY-MM-DD editorial date in Manila time. */
 export function pickAngle(day: string): Angle {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) {
+  if (day.length !== 10 || day[4] !== "-" || day[7] !== "-" || !Number.isInteger(Number(day.slice(0, 4))) || !Number.isInteger(Number(day.slice(5, 7))) || !Number.isInteger(Number(day.slice(8, 10)))) {
     throw new Error("Editorial day must use YYYY-MM-DD format");
   }
   const date = new Date(day + "T00:00:00Z");
