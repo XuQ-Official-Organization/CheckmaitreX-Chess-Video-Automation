@@ -52,20 +52,20 @@ class VideoRendererTests(unittest.TestCase):
     def test_public_domain_voice_model_card_is_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             card = Path(tmp) / "MODEL_CARD"
-            card.write_text("# Voice\\n* License: public domain\\n", encoding="utf-8")
+            card.write_text("# Voice\n* License: public domain\n", encoding="utf-8")
             renderer.validate_voice_model_card(card)
 
     def test_non_public_domain_voice_model_card_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             card = Path(tmp) / "MODEL_CARD"
-            card.write_text("# Voice\\n* License: CC-BY 4.0\\n", encoding="utf-8")
+            card.write_text("# Voice\n* License: CC-BY 4.0\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "not verified as Public Domain"):
                 renderer.validate_voice_model_card(card)
 
     def test_missing_voice_license_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             card = Path(tmp) / "MODEL_CARD"
-            card.write_text("# Voice without license\\n", encoding="utf-8")
+            card.write_text("# Voice without license\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "not verified as Public Domain"):
                 renderer.validate_voice_model_card(card)
 
