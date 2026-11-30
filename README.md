@@ -1,6 +1,6 @@
 # CheckmaîtreX — Chess Video Only
 
-**Brand:** Daily Chess Lab  
+**Brand:** CheckmaitreX Media  
 **Editorial identity:** Chess Stories. Human Minds. Extraordinary Games.
 
 This repository contains the isolated video-generation pipeline. It creates chess stories, validates the chess line, renders narrated video variants, and records video metadata. It does **not** publish to social platforms and does not include OAuth or social-account workflows.
@@ -9,9 +9,10 @@ This repository contains the isolated video-generation pipeline. It creates ches
 
 - Active implementation branch: `integration/video-only-pipeline`
 - Production legacy Worker: `chess-video-automation` — do not overwrite it with this project.
-- New video-only Worker name: `checkmaitrex-video-only`
-- `wrangler.jsonc` deliberately contains a database-ID release gate. It must not be deployed until a dedicated video-only production D1 database has been approved and provisioned.
-- `wrangler.staging.jsonc` targets the isolated staging database and Worker only.
+- New video-only Worker: `checkmaitrex-media-video-automation`.
+- Dedicated video-only D1: `checkmaitrex-media-video-automation-db`.
+- `wrangler.jsonc` is configured for the dedicated Worker and D1. Configuration does not mean that the Worker has been deployed.
+- Feature-branch verification does not deploy or modify production.
 - No production deployment, database migration, secret change, or merge is performed by the verification workflow.
 
 The existing `chess-video-db` belongs to the legacy production application and contains social-publishing tables and records. Although its video tables have compatible columns, it is **not** the target for this isolated video-only Worker. Reusing it could collide with existing daily video slots and legacy workflows.
@@ -40,7 +41,7 @@ The existing `chess-video-db` belongs to the legacy production application and c
 | Saturday | Chess Chronicles: Special Edition |
 | Sunday | Chess Spotlight |
 
-The workflow defines three daily slots: **12:00 PM, 6:00 PM, and 9:00 PM Manila time**. GitHub scheduled workflows run only from the repository's default branch; the schedule is not activated by this feature branch.
+The workflow defines three intended daily slots: **12:00 PM, 6:00 PM, and 9:00 PM Manila time**. GitHub scheduled workflows run only from the repository's default branch. The schedule remains inactive until the feature is reviewed and explicitly released.
 
 ## Output and quality rules
 
@@ -76,10 +77,10 @@ The video-render workflow expects these repository secrets:
 
 | Secret | Purpose |
 |---|---|
-| `VIDEO_WORKER_URL` | Base URL of the dedicated video-only Worker |
-| `VIDEO_API_TOKEN` | Must match the `VIDEO_API_TOKEN` secret bound to that Worker |
+| `CLOUDFLARE_API_TOKEN` | Scoped Cloudflare API token used by the production deployment and Worker URL resolution workflows |
+| `VIDEO_API_TOKEN` | At least 32 characters; must match the `VIDEO_API_TOKEN` secret bound to the dedicated Worker |
 
-The Cloudflare API token is needed only by the separate staging deployment workflow. Never place secret values in source files, workflow logs, issues, or commits.
+Secret values must never be pasted into chat or committed to the repository. Never place secret values in source files, workflow logs, issues, or commits.
 
 ## Database
 
@@ -94,8 +95,9 @@ Before production release:
 4. Bind the dedicated database as `DB`.
 5. Bind `VIDEO_API_TOKEN` to the new Worker.
 6. Set the two GitHub Actions secrets above.
-7. Run the production-readiness checks and review their results.
-8. Obtain explicit approval before deployment.
+7. Run the complete production-readiness checks and one controlled end-to-end generation.
+8. Verify the MP4 artifacts and their access link.
+9. Obtain explicit approval before deployment.
 
 Do not point this Worker at `chess-video-db`, and do not replace the legacy `chess-video-automation` Worker.
 
@@ -119,8 +121,10 @@ The isolated staging deployment workflow is manual-only. It must not be run unle
 - [x] No social publishing, OAuth, or account-management routes in the video-only Worker.
 - [x] AI content validation and legal chess-line replay implemented.
 - [x] Renderer and narration quality checks implemented.
-- [x] Automated typecheck, content, API-security, and renderer tests pass in the latest recorded verification run.
-- [x] Full-duration synthetic render passes in the latest recorded verification run.
+- [ ] Latest typecheck, content, API-security, and renderer tests pass after artifact-access changes.
+- [ ] Full-duration synthetic render passes after artifact-access changes.
+- [x] Video artifact retention extended to 90 days.
+- [x] Video records expose the GitHub Actions run link for artifact retrieval.
 - [ ] Dedicated production D1 database provisioned and approved.
 - [ ] Production Worker configuration bound to that dedicated database.
 - [ ] GitHub Actions production URL and API-token secret names verified.
