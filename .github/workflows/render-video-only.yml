@@ -129,7 +129,7 @@ jobs:
           TAG="video-$DAY-slot$SLOT"
           TITLE="CheckmaitreX Media — $DAY — Slot $SLOT"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
           fi
           gh release upload "$TAG" work/landscape.mp4 work/vertical.mp4 --clobber
           if [ -s work/vertical_short.mp4 ]; then
