@@ -201,7 +201,7 @@ export async function completeJob(
   const now = new Date().toISOString();
 
   // The legacy r2_key column is retained for existing D1 compatibility.
-  // It stores only the temporary GitHub Actions artifact URI, never an object-storage key.
+  // It stores the canonical landscape GitHub Release URL, not an object-storage key.
   const committed = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO videos
