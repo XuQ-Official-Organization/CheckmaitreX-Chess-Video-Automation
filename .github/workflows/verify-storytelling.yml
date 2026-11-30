@@ -90,8 +90,17 @@ jobs:
                ["crowd","bubble","clock"]),
           ]
 
+          positions = [
+              "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+              "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+              "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+              "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+              "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
+          ]
+
           segments = []
           for i, (text, actors, props) in enumerate(scripts):
+              move_index = round(i / 7 * 4)
               path = Path("self-test/audio") / f"{i}.mp3"
               subprocess.run([
                   "ffmpeg", "-y", "-f", "lavfi", "-i",
@@ -99,7 +108,8 @@ jobs:
                   "-codec:a", "libmp3lame", "-b:a", "64k", str(path)
               ], check=True, capture_output=True)
               segments.append({
-                  "moveIndex": 0,
+                  "moveIndex": move_index,
+                  "fen": positions[move_index],
                   "text": text,
                   "actors": actors,
                   "props": props,
@@ -110,8 +120,8 @@ jobs:
               "title": "The Moment the Hall Went Quiet",
               "subtitle": "A full-duration animation pipeline test",
               "brand": "CheckmaîtréX",
-              "startFen": None,
-              "moves": [],
+              "startFen": positions[0],
+              "moves": ["e4", "e5", "Nf3", "Nc6"],
               "segments": segments,
               "verticalShortMaxSec": 175
           }
