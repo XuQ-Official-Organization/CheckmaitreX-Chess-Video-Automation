@@ -49,6 +49,26 @@ class VideoRendererTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Narration segment is empty"):
                 renderer.synthesize_segment("   ", Path(tmp) / "empty.wav", Path("voice.onnx"))
 
+    def test_public_domain_voice_model_card_is_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "MODEL_CARD"
+            card.write_text("# Voice\\n* License: public domain\\n", encoding="utf-8")
+            renderer.validate_voice_model_card(card)
+
+    def test_non_public_domain_voice_model_card_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "MODEL_CARD"
+            card.write_text("# Voice\\n* License: CC-BY 4.0\\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "not verified as Public Domain"):
+                renderer.validate_voice_model_card(card)
+
+    def test_missing_voice_license_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "MODEL_CARD"
+            card.write_text("# Voice without license\\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "not verified as Public Domain"):
+                renderer.validate_voice_model_card(card)
+
     def test_piper_output_is_checked_before_rendering(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "voice.wav"
