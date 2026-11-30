@@ -172,6 +172,7 @@ export async function completeJob(
   }
   const qa = result.quality;
   const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
+  const releaseBase = `https://github.com/XuQ-Official-Organization/CheckmaitreX-Chess-Video-Automation/releases/download/video-${String(job.day).replace(/-/g, "")}-slot${String(job.slot)}/`;
   const validQa = qa?.status === "PASS"
     && qa.landscape?.width === 1920 && qa.landscape?.height === 1080
     && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
@@ -181,16 +182,14 @@ export async function completeJob(
     && Math.abs(qa.vertical.durationSec - result.durationSec) <= 0.75
     && (result.durationSec > payload.verticalShortMaxSec
       ? typeof result.variants?.verticalShort === "string"
-        && result.variants.verticalShort.startsWith("github-actions-artifact://runs/")
+        && result.variants.verticalShort === `${releaseBase}vertical_short.mp4`
         && qa.verticalShort?.width === 1080 && qa.verticalShort?.height === 1920
         && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
         && qa.verticalShort.durationSec > 0
         && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
       : result.variants?.verticalShort == null)
-    && typeof result.variants?.landscape === "string"
-    && result.variants.landscape.startsWith("github-actions-artifact://runs/")
-    && typeof result.variants?.vertical === "string"
-    && result.variants.vertical.startsWith("github-actions-artifact://runs/")
+    && result.variants?.landscape === `${releaseBase}landscape.mp4`
+    && result.variants?.vertical === `${releaseBase}vertical.mp4`
     && typeof result.artifactRunUrl === "string"
     && result.artifactRunUrl.startsWith("https://github.com/XuQ-Official-Organization/CheckmaitreX-Chess-Video-Automation/actions/runs/")
     && /^[0-9]+$/.test(result.artifactRunUrl.split("/").pop() ?? "")
