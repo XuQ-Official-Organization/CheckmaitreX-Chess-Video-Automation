@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: video-only-${{ github.event.inputs.slot || github.event.schedule || 'manual' }}
+  group: video-only-${{ github.event.inputs.slot || (github.event.schedule == '0 4 * * *' && '0') || (github.event.schedule == '0 10 * * *' && '1') || (github.event.schedule == '0 13 * * *' && '2') || 'manual' }}
   cancel-in-progress: false
 
 jobs:
