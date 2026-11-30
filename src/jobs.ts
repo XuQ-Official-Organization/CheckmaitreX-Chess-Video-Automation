@@ -99,7 +99,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     return { status: "ready", jobId: existing.id, payload };
   }
 
-  const angle = pickAngle(slot);
+  const angle = pickAngle(day);
   const seed = noveltySeed(dayIndex(day), slot);
 
   const recent = await env.DB.prepare("SELECT title FROM videos ORDER BY created_at DESC LIMIT 40")
