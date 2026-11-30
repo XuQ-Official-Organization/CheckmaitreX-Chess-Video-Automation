@@ -7,16 +7,7 @@ export interface Env {
   FPS: string;
   TARGET_DURATION_SEC: string;
   VERTICAL_SHORT_MAX_SEC: string;
-  PUBLIC_BASE_URL: string;
-  AUTO_APPROVE: string;
   REVIEW_TOKEN?: string;
-  TOKEN_ENCRYPTION_KEY?: string;
-  META_APP_ID?: string;
-  META_APP_SECRET?: string;
-  TIKTOK_CLIENT_KEY?: string;
-  TIKTOK_CLIENT_SECRET?: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
 }
 
 export interface StoryCharacter {
