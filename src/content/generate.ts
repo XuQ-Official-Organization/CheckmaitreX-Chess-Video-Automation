@@ -122,12 +122,14 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
   return out.length<MIN_SEGMENTS?null:out;
 }
 
-function buildPrompt(opts:GenerateOptions):string {
+function buildPrompt(opts:GenerateOptions,feedback=""):string {
   const minWords=Math.round(opts.targetSeconds*2.0),maxWords=Math.round(opts.targetSeconds*2.7);
   return `You are the writer, storyboard artist and animation director for a daily chess storytelling channel.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
 NOVELTY NUDGE: ${opts.seed}
+PREVIOUS VALIDATION FEEDBACK: ${feedback || "(none)"}
+Correct every issue listed in the previous feedback before returning the next plan.
 Do not reuse these published titles:
 ${opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n")||"- (none yet)"}
 
@@ -232,13 +234,13 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
       const res=(await env.AI.run(MODEL as never,{
         messages:[
           {role:"system",content:"You are a chess story writer and legal chess-game composer. Return only the required structured JSON. Never invent historical facts."},
-          {role:"user",content:buildPrompt(safeOpts)},
+          {role:"user",content:buildPrompt(safeOpts,feedback)},
         ],
         response_format:{type:"json_schema",json_schema:RESPONSE_SCHEMA},
         temperature,max_tokens:8192,
       } as never)) as unknown as {response?:string};
       raw=parseModelResponse(res);
-    }catch(err){feedback=`the model call failed (${(err as Error).message})`;continue;}
+    }catch(err){feedback=`the model call failed (${err instanceof Error ? err.message : String(err)})`;continue;}
     if(!raw){feedback="your reply was not parseable JSON";continue;}
     const title=typeof raw.title==="string"?raw.title.trim():"";
     if(!title||title.length>60){feedback="title missing or longer than 60 characters";continue;}
