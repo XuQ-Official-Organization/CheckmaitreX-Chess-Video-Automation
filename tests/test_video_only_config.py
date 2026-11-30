@@ -39,5 +39,15 @@ class VideoOnlyIsolationTests(unittest.TestCase):
         self.assertNotIn("REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE", config)
 
 
+    def test_video_delivery_uses_permanent_release_assets(self):
+        workflow = (ROOT / ".github/workflows/render-video-only.yml").read_text(encoding="utf-8")
+        self.assertIn("contents: write", workflow)
+        self.assertIn("gh release create", workflow)
+        self.assertIn("gh release upload", workflow)
+        self.assertIn("releases/download/$RELEASE_TAG", workflow)
+        self.assertIn("retention-days: 90", workflow)
+        self.assertIn("artifactRunUrl", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
