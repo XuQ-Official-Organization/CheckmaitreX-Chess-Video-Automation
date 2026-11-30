@@ -6,11 +6,11 @@ on:
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feat/batch-5-social-oauth
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -24,50 +24,55 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r render/requirements.txt
 
-      - name: Build a fake payload
+      - name: Build text-only narration payload
         run: |
           python - <<'PY'
-          import base64
           import json
-          import subprocess
           from pathlib import Path
 
+          narration = [
+              "A challenger entered the tournament hall before sunrise, determined to test a quiet opening idea against the reigning champion.",
+              "Across the board, the champion arranged the pieces and studied the unfamiliar opponent with unusual patience.",
+              "The first moves looked ordinary, yet both players were preparing a deeper positional struggle in the center.",
+              "A central pawn advanced, claiming useful space while the rival developed a knight and prepared a safe castle.",
+              "The crowd noticed the tension as the queen side pieces began to coordinate around a vulnerable central square.",
+              "One precise exchange changed the pawn structure and left a lasting weakness near the middle of the board.",
+              "The challenger used that weakness to improve a rook, increase pressure, and restrict the champion's active pieces.",
+              "After the final sequence, both players examined the position and understood why patience had decided the game.",
+          ]
+
           segments = []
-          for i in range(3):
-              path = Path(f"/tmp/seg{i}.mp3")
-              subprocess.run(
-                  [
-                      "ffmpeg", "-y", "-f", "lavfi", "-i",
-                      "anullsrc=r=44100:cl=mono", "-t", "3",
-                      "-c:a", "libmp3lame", "-b:a", "64k", str(path),
-                  ],
-                  check=True,
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL,
-              )
+          for index, text in enumerate(narration):
               segments.append({
-                  "moveIndex": [0, 2, 5][i],
-                  "text": f"Self-test narration segment number {i + 1}.",
-                  "audioBase64": base64.b64encode(path.read_bytes()).decode("ascii"),
+                  "moveIndex": round(index / 7 * 4),
+                  "text": text,
+                  "environment": "hall",
+                  "camera": {"shot": "medium", "focus": 0.5},
+                  "actors": [
+                      {"id": "hero", "x": 0.3, "pose": "sit", "arms": "reach", "motion": "still", "face": "right"},
+                      {"id": "rival", "x": 0.7, "pose": "sit", "arms": "reach", "motion": "still", "face": "left"},
+                  ],
+                  "props": ["table", "board"],
               })
 
           payload = {
               "jobId": "selftest",
-              "title": "The Italian Game, move by move",
-              "subtitle": "A self-test render with no Worker involved",
+              "title": "The Quiet Center",
+              "subtitle": "A test of local narration and animated chess scenes",
               "brand": "CheckmaitreX",
-              "startFen": None,
-              "moves": ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"],
+              "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+              "moves": ["e4", "e5", "Nf3", "Nc6"],
+              "cast": [
+                  {"id": "hero", "color": "#f6821f", "height": 1.0},
+                  {"id": "rival", "color": "#4a9eda", "height": 1.05},
+              ],
               "segments": segments,
-              "outputPrefix": "selftest",
-              "width": 1920,
-              "height": 1080,
-              "fps": 30,
               "verticalShortMaxSec": 5,
           }
 
           Path("payload.json").write_text(json.dumps(payload, indent=2))
-          print("Fake payload written.")
+          print("Text-only payload written; Piper will create narration locally.")
+          PY
 
       - name: Render
         run: python render/render.py payload.json result.json
