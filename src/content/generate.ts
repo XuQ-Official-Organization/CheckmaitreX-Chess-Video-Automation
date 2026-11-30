@@ -115,7 +115,7 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
     if(!text)continue;
     const stage=normalizeStage(rec,cast);
     const requestedIndex=Number(rec.moveIndex);
-    const defaultIndex=Math.round((out.length/Math.max(1,source.length-1))*Math.max(0,positions.length-1));
+    const defaultIndex=Math.round((out.length/Math.max(1,input.length-1))*Math.max(0,positions.length-1));
     const moveIndex=Number.isInteger(requestedIndex)?Math.min(positions.length-1,Math.max(0,requestedIndex)):defaultIndex;
     out.push({moveIndex,text,fen:positions[moveIndex]??positions[0],actors:stage.actors,props:stage.props,environment:stage.environment,camera:stage.camera});
   }
