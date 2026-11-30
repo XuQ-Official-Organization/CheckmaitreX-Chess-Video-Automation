@@ -1,5 +1,5 @@
 import { generateContent } from "../src/content/generate.js";
-import { ANGLES } from "../src/content/angles.js";
+import { ANGLES, pickAngle } from "../src/content/angles.js";
 import type { Env } from "../src/types.js";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -126,7 +126,15 @@ async function testIllegalChessLineFailsClosed() {
   assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
 }
 
+function testFixedWeeklyEditorialProgramme() {
+  const expected = [["2026-11-30","chess-chronicles"],["2026-12-01","chess-psychology"],["2026-12-02","chess-legends"],["2026-12-03","chess-mysteries"],["2026-12-04","chess-universe"],["2026-12-05","chronicles-special"],["2026-12-06","chess-spotlight"]] as const;
+  for (const [day, id] of expected) {
+    assert(pickAngle(day).id === id, "incorrect editorial theme for " + day);
+  }
+  assert(ANGLES.length === 7, "exactly seven editorial themes are required");
+}
 async function main() {
+  testFixedWeeklyEditorialProgramme();
   await testStructuredResponseObject();
   await testStringResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
