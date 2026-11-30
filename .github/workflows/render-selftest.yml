@@ -31,14 +31,14 @@ jobs:
           from pathlib import Path
 
           narration = [
-              "A challenger entered the tournament hall before sunrise, determined to test a quiet opening idea against the reigning champion.",
-              "Across the board, the champion arranged the pieces and studied the unfamiliar opponent with unusual patience.",
-              "The first moves looked ordinary, yet both players were preparing a deeper positional struggle in the center.",
-              "A central pawn advanced, claiming useful space while the rival developed a knight and prepared a safe castle.",
-              "The crowd noticed the tension as the queen side pieces began to coordinate around a vulnerable central square.",
-              "One precise exchange changed the pawn structure and left a lasting weakness near the middle of the board.",
-              "The challenger used that weakness to improve a rook, increase pressure, and restrict the champion's active pieces.",
-              "After the final sequence, both players examined the position and understood why patience had decided the game.",
+              "A challenger entered the tournament hall before sunrise, determined to test a quiet opening idea against the reigning champion and the crowd's expectations.",
+              "Across the board, the champion arranged the pieces and studied the unfamiliar opponent with unusual patience, confidence, and careful attention.",
+              "The first moves looked ordinary, yet both players were preparing a deeper positional struggle in the center of the crowded hall.",
+              "A central pawn advanced, claiming useful space while the rival developed a knight, protected the king, and prepared a safe castle.",
+              "The crowd noticed the tension as the queen side pieces began to coordinate around a vulnerable central square near the open file.",
+              "One precise exchange changed the pawn structure and left a lasting weakness near the middle of the board for everyone to see.",
+              "The challenger used that weakness to improve a rook, increase pressure, and restrict the champion's active pieces without taking unnecessary risks.",
+              "After the final sequence, both players examined the position and understood why patience, accurate calculation, and careful planning had decided the game.",
           ]
 
           segments = []
@@ -84,6 +84,10 @@ jobs:
           from pathlib import Path
 
           result = json.loads(Path("result.json").read_text())
+          if not 60 <= result["durationSec"] <= 300:
+              raise SystemExit(f"Expected 1-5 minute output, got {result['durationSec']:.2f}s")
+          if result["segmentCount"] != 8 or result["quality"]["status"] != "PASS":
+              raise SystemExit("Narration segment count or QA status is invalid.")
           required = ["landscape", "vertical"]
           for key in required:
               path = Path(result["files"][key])
