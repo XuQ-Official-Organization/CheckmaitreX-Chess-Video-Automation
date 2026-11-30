@@ -1,10 +1,5 @@
 import type { Env, RenderResult } from "./types";
 import { startJob, completeJob, failJob, manilaDay } from "./jobs";
-import { renderReviewPage } from "./review";
-import { renderConnectPage } from "./connect";
-import { beginOAuth, finishOAuth } from "./oauth";
-import { getPublishAccounts } from "./token-refresh";
-import { findPlatform } from "./platforms";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -16,15 +11,12 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function tokenFrom(request: Request, url: URL): string | null {
+function tokenFrom(request: Request): string | null {
   const header = request.headers.get("x-api-token");
   if (header) return header.trim();
-
   const auth = request.headers.get("authorization");
-  if (auth && auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
-
-  const query = url.searchParams.get("token");
-  return query ? query.trim() : null;
+  if (auth?.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
+  return null;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -34,57 +26,44 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function authorized(request: Request, env: Env, url: URL): boolean {
+function authorized(request: Request, env: Env): boolean {
   if (!env.REVIEW_TOKEN) return false;
-  const provided = tokenFrom(request, url);
+  const provided = tokenFrom(request);
   return provided !== null && safeEqual(provided, env.REVIEW_TOKEN);
 }
 
 function unauthorized(): Response {
-  return json(
-    {
-      error: "unauthorized",
-      hint: "pass ?token=<REVIEW_TOKEN> or the x-api-token header",
-    },
-    401,
-  );
+  return json({ error: "unauthorized", hint: "pass the x-api-token header or a Bearer token" }, 401);
 }
 
+/**
+ * Video-only Worker API.
+ * No publishing, social-account, OAuth, review, or external-post endpoints.
+ * MP4 files are rendered and delivered by GitHub Actions artifacts.
+ */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : "/";
+    const path = url.pathname.length > 1 ? url.pathname.replace(/\\/+$/, "") : "/";
     const method = request.method.toUpperCase();
 
     try {
       if (path === "/" && method === "GET") {
         return json({
-          service: "chess-video-automation",
+          service: "checkmaitrex-video-only",
           brand: env.BRAND_NAME,
           day: manilaDay(),
-          endpoints: [
-            "/health",
-            "/api/jobs?slot=0|1|2|3",
-            "/api/jobs/:id",
-            "/api/jobs/:id/complete",
-            "/api/jobs/:id/fail",
-            "/api/accounts",
-            "/api/posts",
-            "/jobs",
-            "/videos",
-            "/posts",
-            "/review",
-            "/connect",
-            "/oauth/start/:platform",
-            "/oauth/callback/:platform",
-          ],
+          delivery: "github-actions-artifact",
+          endpoints: ["/health", "/api/jobs", "/api/jobs/:id", "/api/jobs/:id/complete", "/api/jobs/:id/fail", "/jobs", "/videos"],
         });
       }
 
-      if (path === "/health") return json({ ok: true, day: manilaDay() });
+      if (path === "/health" && method === "GET") {
+        return json({ ok: true, service: "video-only", day: manilaDay() });
+      }
 
       if (path === "/api/jobs" && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
         if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
           return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
@@ -92,39 +71,36 @@ export default {
         return json(await startJob(env, slot));
       }
 
-      const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
+      const jobMatch = path.match(/^\\/api\\/jobs\\/([^/]+)$/);
       if (jobMatch && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const row = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, status, error, created_at, updated_at FROM render_jobs WHERE id = ?",
-        )
-          .bind(jobMatch[1])
-          .first();
+        ).bind(jobMatch[1]).first();
         if (!row) return json({ error: "not found" }, 404);
         return json(row);
       }
 
-      const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
+      const completeMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/complete$/);
       if (completeMatch && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const body = (await request.json()) as RenderResult;
-        if (!body?.variants?.landscape) {
-          return json({ error: "variants.landscape is required" }, 400);
+        if (!body?.variants?.landscape || !body?.variants?.vertical) {
+          return json({ error: "landscape and vertical artifact references are required" }, 400);
         }
-        const out = await completeJob(env, completeMatch[1], body);
-        return json(out);
+        return json(await completeJob(env, completeMatch[1], body));
       }
 
-      const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
+      const failMatch = path.match(/^\\/api\\/jobs\\/([^/]+)\\/fail$/);
       if (failMatch && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const body = (await request.json().catch(() => ({}))) as { error?: string };
         await failJob(env, failMatch[1], body.error ?? "render failed");
         return json({ ok: true });
       }
 
       if (path === "/jobs" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const rows = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, status, error, created_at, updated_at FROM render_jobs ORDER BY created_at DESC LIMIT 50",
         ).all();
@@ -132,124 +108,11 @@ export default {
       }
 
       if (path === "/videos" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
+        if (!authorized(request, env)) return unauthorized();
         const rows = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
         ).all();
         return json(rows.results ?? []);
-      }
-
-      if (path === "/posts" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        const rows = await env.DB.prepare(
-          "SELECT * FROM posts ORDER BY created_at DESC LIMIT 100",
-        ).all();
-        return json(rows.results ?? []);
-      }
-
-      if (path === "/api/accounts" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        return json(await getPublishAccounts(env));
-      }
-
-      if (path === "/api/posts" && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
-        const body = (await request.json()) as {
-          videoId?: string;
-          posts?: Array<{
-            platform: string;
-            status: string;
-            platform_post_id?: string | null;
-            post_url?: string | null;
-            error?: string | null;
-          }>;
-        };
-        if (!body.videoId || !Array.isArray(body.posts)) {
-          return json({ error: "videoId and posts[] are required" }, 400);
-        }
-        const now = new Date().toISOString();
-        for (const post of body.posts) {
-          await env.DB.prepare(
-            `INSERT INTO posts (id, video_id, platform, status, platform_post_id, post_url, error, attempts, posted_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-             ON CONFLICT(video_id, platform) DO UPDATE SET
-               status = excluded.status,
-               platform_post_id = excluded.platform_post_id,
-               post_url = excluded.post_url,
-               error = excluded.error,
-               attempts = posts.attempts + 1,
-               posted_at = excluded.posted_at`,
-          )
-            .bind(
-              crypto.randomUUID(),
-              body.videoId,
-              post.platform,
-              post.status,
-              post.platform_post_id ?? null,
-              post.post_url ?? null,
-              post.error ?? null,
-              post.status === "posted" ? now : null,
-              now,
-            )
-            .run();
-        }
-        return json({ ok: true, recorded: body.posts.length });
-      }
-
-      if (path === "/oauth/debug" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        const platformId = url.searchParams.get("platform") ?? "facebook";
-        const platform = findPlatform(platformId);
-        if (!platform) return json({ error: "unknown platform" }, 404);
-        const raw = (env as unknown as Record<string, unknown>)[platform.clientIdEnv];
-        return json({
-          platform: platform.id,
-          clientIdEnv: platform.clientIdEnv,
-          clientIdPresent: typeof raw === "string" && raw.trim().length > 0,
-          clientIdLength: typeof raw === "string" ? raw.trim().length : 0,
-          publicBaseUrl: env.PUBLIC_BASE_URL,
-          redirectUri: `${env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/oauth/callback/${platform.id}`,
-          authorizeUrl: platform.authorizeUrl,
-          scopes: platform.scopes,
-        });
-      }
-
-      if (path === "/review" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        return renderReviewPage(env, url, tokenFrom(request, url));
-      }
-
-      const reviewAction = path.match(/^\/review\/([^/]+)\/(approve|reject)$/);
-      if (reviewAction && method === "POST") {
-        if (!authorized(request, env, url)) return unauthorized();
-        const id = reviewAction[1];
-        const status = reviewAction[2] === "approve" ? "approved" : "rejected";
-        const note = url.searchParams.get("note");
-        await env.DB.prepare(
-          "UPDATE videos SET review_status = ?, review_note = ?, reviewed_at = ? WHERE id = ?",
-        )
-          .bind(status, note, new Date().toISOString(), id)
-          .run();
-        const back = new URL("/review", url.origin);
-        const t = tokenFrom(request, url);
-        if (t) back.searchParams.set("token", t);
-        return Response.redirect(back.toString(), 303);
-      }
-
-      if (path === "/connect" && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        return renderConnectPage(env, url, tokenFrom(request, url));
-      }
-
-      const oauthStart = path.match(/^\/oauth\/start\/([a-z]+)$/);
-      if (oauthStart && method === "GET") {
-        if (!authorized(request, env, url)) return unauthorized();
-        return beginOAuth(env, oauthStart[1], url);
-      }
-
-      const oauthCallback = path.match(/^\/oauth\/callback\/([a-z]+)$/);
-      if (oauthCallback && method === "GET") {
-        return finishOAuth(env, oauthCallback[1], url);
       }
 
       return json({ error: "not found", path }, 404);
