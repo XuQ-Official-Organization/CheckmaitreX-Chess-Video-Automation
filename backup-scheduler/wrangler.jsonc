@@ -28,7 +28,7 @@
     "GITHUB_REPO": "CheckmaitreX-Chess-Video-Automation",
     "GITHUB_BRANCH": "main",
     "WORKFLOW_FILE": "render.yml",
-    "GRACE_MINUTES": "20"
+    "GRACE_MINUTES": "45"
   },
   "migrations": [
     {

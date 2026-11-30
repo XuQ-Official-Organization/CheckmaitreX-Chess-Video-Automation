@@ -20,7 +20,8 @@ on:
         default: "0"
 
 concurrency:
-  group: render-${{ github.event.schedule || github.event.inputs.slot }}
+  # Normalize cron and manual dispatches to the same slot key so primary and backup runs coordinate.
+  group: render-${{ github.event.inputs.slot || (github.event.schedule == '5 22 * * *' && '0') || (github.event.schedule == '5 4 * * *' && '1') || (github.event.schedule == '5 10 * * *' && '2') || (github.event.schedule == '5 16 * * *' && '3') || 'unknown' }}
   cancel-in-progress: false
 
 jobs:
@@ -75,6 +76,34 @@ jobs:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
+          # Ignore stale primary events after the backup recovery window.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            STALE=$(python3 - "$SLOT" <<'PY'
+          from datetime import datetime, timedelta
+          import sys
+          from zoneinfo import ZoneInfo
+
+          slot = int(sys.argv[1])
+          schedule_times = {
+              0: (6, 5),
+              1: (12, 5),
+              2: (18, 5),
+              3: (0, 5),
+          }
+          now = datetime.now(ZoneInfo("Asia/Manila"))
+          hour, minute = schedule_times[slot]
+          target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+          if now < target:
+              target -= timedelta(days=1)
+          print("true" if (now - target).total_seconds() > 3.5 * 60 * 60 else "false")
+          PY
+            )
+            if [ "$STALE" = "true" ]; then
+              echo "Primary schedule trigger is older than the 3.5-hour recovery window; skipping."
+              echo "skip=stale_schedule" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
             -H "x-api-token: $API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)

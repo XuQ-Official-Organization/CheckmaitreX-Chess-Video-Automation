@@ -7,7 +7,7 @@ This is a separate Cloudflare Worker project. It does not replace or modify the 
 
 - Runs a monitor every five minutes.
 - Checks the four Manila schedule windows (06:05, 12:05, 18:05, 00:05).
-- Waits at least 20 minutes after the expected GitHub schedule and only recovers within the same Manila date (up to 3.5 hours after the slot).
+- Waits at least 45 minutes after the expected GitHub schedule and only recovers within the same Manila date (up to 3.5 hours after the slot).
 - Looks for a matching GitHub Actions run with event `schedule` on the configured branch.
 - If no primary scheduled run exists, dispatches the existing `render.yml` workflow with the matching slot input.
 - Uses one separate SQLite-backed Durable Object per date/slot as a persistent dispatch guard.
@@ -30,9 +30,9 @@ Cloudflare resources, and Cron Trigger activation require a separate explicit ap
 
 ## Important reliability boundary
 
-GitHub scheduled events can be delayed. The 20-minute grace period and second run-history
+GitHub scheduled events can be delayed. The 45-minute grace period, stale-primary cutoff, shared slot concurrency key, and second run-history
 check reduce the chance of racing a late primary event, but no external monitor can prove that
-GitHub will never deliver a delayed event after the backup dispatch. The existing render Worker
+GitHub will never deliver a delayed event after the backup dispatch. The primary workflow also ignores scheduled events older than the 3.5-hour recovery window. Primary and backup dispatches use the same slot-based concurrency key. The existing render Worker
 must continue to enforce its per-day/per-slot job and published-video checks.
 
 Before calling GitHub's dispatch endpoint, the monitor persists a `dispatching` marker. If the
