@@ -1,13 +1,7 @@
 import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
-}
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
-import { synthesize } from "./content/voiceover";
 
 /** Manila is UTC+8, with no daylight saving. */
 export function manilaDay(now: Date = new Date()): string {
@@ -20,21 +14,36 @@ function dayIndex(day: string): number {
 
 /** The payload as stored in D1 — RenderPayload plus the fields the video row needs. */
 export interface StoredPayload extends RenderPayload {
-  contentSource: "llm" | "fallback";
+  contentSource: "llm";
   seed: string;
 }
 
 export interface StartJobResult {
+  day: string;
   status: "ready" | "already_rendering" | "already_published";
   jobId?: string;
   payload?: StoredPayload;
 }
 
+function isValidVideoPayload(payload: StoredPayload): boolean {
+  return payload.contentSource === "llm"
+    && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
+    && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40
+    && payload.segments.every((segment) =>
+      Boolean(segment && typeof segment === "object")
+      && Number.isInteger(segment.moveIndex)
+      && typeof segment.fen === "string"
+      && segment.fen.trim().length > 0
+      && typeof segment.text === "string"
+      && segment.text.trim().length > 0
+    );
+}
+
 export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
   const day = manilaDay();
 
-  // A video is considered published only after Facebook confirms a post ID.
-  // A rendered video with a missing/failed Facebook post must be retryable.
+  // Video generation is independent of social publishing. Existing video rows
+  // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
     `SELECT v.id, p.status AS facebook_status
      FROM videos v
@@ -45,14 +54,14 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .first<{ id: string; facebook_status: string | null }>();
 
   if (existingVideo?.facebook_status === "posted") {
-    return { status: "already_published", jobId: existingVideo.id };
+    return { day, status: "already_published", jobId: existingVideo.id };
   }
 
   const existing = await env.DB.prepare(
-    "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
+    "SELECT id, day, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
-    .first<{ id: string; payload: string; status: string; updated_at: string }>();
+    .first<{ id: string; day: string; payload: string; status: string; updated_at: string }>();
 
   if (existingVideo && !existing) {
     throw new Error(
@@ -71,13 +80,16 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       // for 75 minutes, then recover it if the runner disappeared without
       // reporting a failure (for example, a cancelled Actions run).
       if (Number.isFinite(lastUpdated) && ageMs < 75 * 60 * 1000) {
-        return { status: "already_rendering", jobId: existing.id };
+        return { day: existing.day, status: "already_rendering", jobId: existing.id };
       }
     }
 
-    // Reuse the original generated content and embedded narration audio. This
-    // avoids creating a duplicate video record when publishing needs a retry.
+    // Reuse the original generated script and chess-scene payload on render retry.
+    // Local narration is synthesized by the renderer, not by the Worker.
     const payload = JSON.parse(existing.payload) as StoredPayload;
+    if (!isValidVideoPayload(payload)) {
+      throw new Error("Refusing to render a legacy fallback or incomplete video payload.");
+    }
     const now = new Date().toISOString();
     await env.DB.prepare(
       "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
@@ -85,10 +97,10 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       .bind(now, existing.id)
       .run();
 
-    return { status: "ready", jobId: existing.id, payload };
+    return { day: existing.day, status: "ready", jobId: existing.id, payload };
   }
 
-  const angle = pickAngle(slot);
+  const angle = pickAngle(day, slot);
   const seed = noveltySeed(dayIndex(day), slot);
 
   const recent = await env.DB.prepare("SELECT title FROM videos ORDER BY created_at DESC LIMIT 40")
@@ -103,22 +115,17 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
   });
 
   const jobId = crypto.randomUUID();
-  const segments: RenderSegment[] = [];
-  for (const seg of content.segments) {
-    const audio = await synthesize(env, seg.text);
-    segments.push({ ...seg, audioBase64: toBase64(audio) });
-  }
+  const segments: RenderSegment[] = content.segments;
 
   const payload: StoredPayload = {
     jobId,
     title: content.title,
     subtitle: content.subtitle,
     brand: env.BRAND_NAME,
-    startFen: null,
-    moves: [],
+    startFen: content.startFen,
+    moves: content.moves,
     cast: content.cast,
     segments,
-    outputPrefix: `videos/${jobId}`,
     width: Number(env.VIDEO_WIDTH) || 1920,
     height: Number(env.VIDEO_HEIGHT) || 1080,
     fps: Number(env.FPS) || 30,
@@ -151,7 +158,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     )
     .run();
 
-  return { status: "ready", jobId, payload };
+  return { day, status: "ready", jobId, payload };
 }
 
 export async function completeJob(
@@ -163,52 +170,74 @@ export async function completeJob(
     .bind(jobId)
     .first<Record<string, unknown>>();
   if (!job) throw new Error(`unknown job ${jobId}`);
+  if (job.status !== "pending") {
+    throw new Error(`job cannot be completed from status "${String(job.status)}"`);
+  }
 
   const payload = JSON.parse(String(job.payload)) as StoredPayload;
+  if (!isValidVideoPayload(payload)) {
+    throw new Error("Refusing to complete a legacy fallback or incomplete video payload.");
+  }
+  const qa = result.quality;
+  const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
+  const validQa = qa?.status === "PASS"
+    && qa.landscape?.width === 1920 && qa.landscape?.height === 1080
+    && qa.vertical?.width === 1080 && qa.vertical?.height === 1920
+    && qa.landscape.audio === true && qa.vertical.audio === true
+    && qa.landscape.fps === payload.fps && qa.vertical.fps === payload.fps
+    && Math.abs(qa.landscape.durationSec - result.durationSec) <= 0.75
+    && Math.abs(qa.vertical.durationSec - result.durationSec) <= 0.75
+    && (result.durationSec > payload.verticalShortMaxSec
+      ? typeof result.variants?.verticalShort === "string"
+        && result.variants.verticalShort === "vertical_short.mp4"
+        && qa.verticalShort?.width === 1080 && qa.verticalShort?.height === 1920
+        && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
+        && qa.verticalShort.durationSec > 0
+        && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
+      : result.variants?.verticalShort == null)
+    && result.variants?.landscape === "landscape.mp4"
+    && result.variants?.vertical === "vertical.mp4"
+    && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
+    && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
+    && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
+  if (!validQa) throw new Error("Video QA failed: refusing to complete or auto-approve an unverified render.");
   const reviewStatus = env.AUTO_APPROVE === "true" ? "approved" : "pending";
   const now = new Date().toISOString();
 
-  await env.DB.prepare(
-    `INSERT INTO videos
-       (id, day, slot, angle, topic_key, title, subtitle, r2_key, variants,
-        duration_sec, size_bytes, ply_count, content_source, seed, review_status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(day, slot) DO UPDATE SET
-       r2_key = excluded.r2_key,
-       variants = excluded.variants,
-       duration_sec = excluded.duration_sec,
-       size_bytes = excluded.size_bytes,
-       ply_count = excluded.ply_count`,
-  )
-    .bind(
-      jobId,
-      job.day,
-      job.slot,
-      job.angle,
-      job.topic_key,
-      job.title,
-      job.subtitle,
-      result.variants.landscape,
-      JSON.stringify(result.variants),
-      result.durationSec,
-      result.sizeBytes,
-      payload.moves.length,
-      payload.contentSource,
-      payload.seed,
-      reviewStatus,
-      now,
-    )
-    .run();
-
-  await env.DB.prepare("UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ?")
-    .bind(now, jobId)
-    .run();
+  // The legacy r2_key column is retained for existing D1 compatibility.
+  // It stores the canonical landscape artifact filename, not an object-storage key.
+  const committed = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO videos
+         (id, day, slot, angle, topic_key, title, subtitle, r2_key, variants,
+          duration_sec, size_bytes, ply_count, content_source, seed, review_status, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM render_jobs WHERE id = ? AND status = 'pending')
+       ON CONFLICT(day, slot) DO UPDATE SET
+         r2_key = excluded.r2_key,
+         variants = excluded.variants,
+         duration_sec = excluded.duration_sec,
+         size_bytes = excluded.size_bytes,
+         ply_count = excluded.ply_count`,
+    ).bind(
+      jobId, job.day, job.slot, job.angle, job.topic_key, job.title, job.subtitle,
+      result.variants.landscape, JSON.stringify(result.variants), result.durationSec,
+      result.sizeBytes, payload.moves.length, payload.contentSource, payload.seed,
+      reviewStatus, now, jobId,
+    ),
+    env.DB.prepare(
+      "UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
+    ).bind(now, jobId),
+  ]);
+  if (committed[1]?.meta?.changes !== 1) {
+    throw new Error("Render job changed state before completion could be committed.");
+  }
 
   return { videoId: jobId, reviewStatus };
 }
 
 export async function failJob(env: Env, jobId: string, error: string): Promise<void> {
-  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
     .bind(error.slice(0, 2000), new Date().toISOString(), jobId)
     .run();
 }

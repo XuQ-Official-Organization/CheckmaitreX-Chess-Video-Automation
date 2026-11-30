@@ -2,6 +2,9 @@ name: Verify storytelling pipeline
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -14,7 +17,7 @@ jobs:
       - name: Check out storytelling source
         uses: actions/checkout@v4
         with:
-          ref: restore/pre-quality-request-c862422
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -26,6 +29,9 @@ jobs:
 
       - name: Typecheck Worker
         run: npx tsc --noEmit
+
+      - name: Test validated AI content and four slot assignments
+        run: npm run test:video-content
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -118,5 +124,5 @@ jobs:
           jq -e '.variants.landscape == "landscape.mp4" and .variants.vertical == "vertical.mp4" and .segmentCount == 8 and .durationSec >= 155 and .durationSec <= 165' self-test/result.json
           test -s work/landscape.mp4
           test -s work/vertical.mp4
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080x20/1'
-          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920x20/1'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/landscape.mp4 | grep -qx '1920x1080x30/1'
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=s=x:p=0 work/vertical.mp4 | grep -qx '1080x1920x30/1'
