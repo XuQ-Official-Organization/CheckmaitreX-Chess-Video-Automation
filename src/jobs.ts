@@ -19,7 +19,7 @@ export interface StoredPayload extends RenderPayload {
 }
 
 export interface StartJobResult {
-  status: "ready" | "already_rendering" | "already_published";
+  status: "ready" | "already_rendering";
   jobId?: string;
   payload?: StoredPayload;
 }
@@ -41,20 +41,13 @@ function isValidVideoPayload(payload: StoredPayload): boolean {
 export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
   const day = manilaDay();
 
-  // A video is considered published only after Facebook confirms a post ID.
-  // A rendered video with a missing/failed Facebook post must be retryable.
+  // Video generation is independent of social publishing. Existing video rows
+  // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
-    `SELECT v.id, p.status AS facebook_status
-     FROM videos v
-     LEFT JOIN posts p ON p.video_id = v.id AND p.platform = 'facebook'
-     WHERE v.day = ? AND v.slot = ?`,
+    "SELECT id FROM videos WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
-    .first<{ id: string; facebook_status: string | null }>();
-
-  if (existingVideo?.facebook_status === "posted") {
-    return { status: "already_published", jobId: existingVideo.id };
-  }
+    .first<{ id: string }>();
 
   const existing = await env.DB.prepare(
     "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
@@ -195,7 +188,7 @@ export async function completeJob(
     && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
     && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
   if (!validQa) throw new Error("Video QA failed: refusing to complete or auto-approve an unverified render.");
-  const reviewStatus = env.AUTO_APPROVE === "true" ? "approved" : "pending";
+  const reviewStatus = "generated";
   const now = new Date().toISOString();
 
   await env.DB.prepare(
