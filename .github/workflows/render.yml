@@ -48,25 +48,12 @@ jobs:
 
       - name: Resolve slot
         id: slot
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SLOT="${{ github.event.inputs.slot }}"
-          else
-            case "${{ github.event.schedule }}" in
-              "5 22 * * *") SLOT=0 ;;
-              "5 4 * * *") SLOT=1 ;;
-              "5 10 * * *") SLOT=2 ;;
-              "5 16 * * *") SLOT=3 ;;
-              *) echo "Unknown schedule; refusing to guess a slot" >&2; exit 1 ;;
-            esac
-          fi
-          case "$SLOT" in
-            0|1|2|3) ;;
-            *) echo "Invalid slot '$SLOT'. Choose 0, 1, 2, or 3." >&2; exit 1 ;;
-          esac
-          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
-          echo "Using slot $SLOT"
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_SLOT: ${{ github.event.inputs.slot }}
+          GITHUB_OUTPUT: ${{ github.output }}
+        run: python3 scripts/resolve_render_slot.py
 
       - name: Request a job from the Worker
         id: job
@@ -76,34 +63,6 @@ jobs:
           SLOT: ${{ steps.slot.outputs.slot }}
         run: |
           set -euo pipefail
-          # Ignore stale primary events after the backup recovery window.
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            STALE=$(python3 - "$SLOT" <<'PY'
-          from datetime import datetime, timedelta
-          import sys
-          from zoneinfo import ZoneInfo
-
-          slot = int(sys.argv[1])
-          schedule_times = {
-              0: (6, 5),
-              1: (12, 5),
-              2: (18, 5),
-              3: (0, 5),
-          }
-          now = datetime.now(ZoneInfo("Asia/Manila"))
-          hour, minute = schedule_times[slot]
-          target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-          if now < target:
-              target -= timedelta(days=1)
-          print("true" if (now - target).total_seconds() > 3.5 * 60 * 60 else "false")
-          PY
-            )
-            if [ "$STALE" = "true" ]; then
-              echo "Primary schedule trigger is older than the 3.5-hour recovery window; skipping."
-              echo "skip=stale_schedule" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
           curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
             -H "x-api-token: $API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)
