@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "chess-video-automation",
+  "name": "checkmaitrex-video-only",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -10,14 +10,15 @@
   },
 
   // No Containers, no Durable Objects, no Workflows.
-  // Everything here runs on the Workers FREE plan.
+  // Deployment is intentionally blocked until a separate video-only D1 database is approved and provisioned.
+  // Do not point this Worker at the production chess-video-db.
   // Video rendering and temporary artifact delivery happen in GitHub Actions.
 
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "chess-video-db",
-      "database_id": "21e657fa-6469-432b-b568-e4af91240a7e"
+      "database_name": "checkmaitrex-video-only-db",
+      "database_id": "REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE"
     }
   ],
 
