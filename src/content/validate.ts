@@ -4,6 +4,7 @@ export interface ValidationResult {
   ok: boolean;
   error?: string;
   finalFen?: string;
+  positions?: string[];
   plyCount?: number;
 }
 
@@ -38,6 +39,8 @@ export function validateLine(startFen: string | null, moves: string[]): Validati
     return { ok: false, error: `too many plies (${moves.length}); keep it at 40 or fewer` };
   }
 
+  const positions = [chess.fen()];
+
   for (let i = 0; i < moves.length; i += 1) {
     const san = moves[i];
     if (typeof san !== "string" || san.trim() === "") {
@@ -46,6 +49,7 @@ export function validateLine(startFen: string | null, moves: string[]): Validati
 
     try {
       chess.move(san.trim());
+      positions.push(chess.fen());
     } catch {
       const legal = chess.moves();
       return {
@@ -57,5 +61,5 @@ export function validateLine(startFen: string | null, moves: string[]): Validati
     }
   }
 
-  return { ok: true, finalFen: chess.fen(), plyCount: moves.length };
+  return { ok: true, finalFen: chess.fen(), positions, plyCount: moves.length };
 }
