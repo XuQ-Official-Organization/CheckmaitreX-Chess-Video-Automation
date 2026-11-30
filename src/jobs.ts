@@ -50,7 +50,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .first<{ id: string }>();
 
   const existing = await env.DB.prepare(
-    "SELECT id, payload, status FROM render_jobs WHERE day = ? AND slot = ?",
+    "SELECT id, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
     .first<{ id: string; payload: string; status: string; updated_at: string }>();
