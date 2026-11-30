@@ -1,10 +1,6 @@
 name: Generate chess videos only
 
 on:
-  schedule:
-    - cron: "0 4 * * *"   # 12:00 PM Manila
-    - cron: "0 10 * * *"  # 6:00 PM Manila
-    - cron: "0 13 * * *"  # 9:00 PM Manila
   workflow_dispatch:
     inputs:
       slot:
@@ -18,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: video-only-${{ github.event.inputs.slot || (github.event.schedule == '0 4 * * *' && '0') || (github.event.schedule == '0 10 * * *' && '1') || (github.event.schedule == '0 13 * * *' && '2') || 'manual' }}
+  group: video-only-${{ github.event.inputs.slot }}
   cancel-in-progress: false
 
 jobs:
@@ -53,20 +49,14 @@ jobs:
         id: slot
         env:
           EVENT_NAME: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
           INPUT_SLOT: ${{ github.event.inputs.slot }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            SLOT="$INPUT_SLOT"
-          else
-            case "$SCHEDULE" in
-              "0 4 * * *") SLOT=0 ;;
-              "0 10 * * *") SLOT=1 ;;
-              "0 13 * * *") SLOT=2 ;;
-              *) echo "Unknown schedule; refusing to guess a video slot." >&2; exit 1 ;;
-            esac
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "Only manual video generation is enabled until schedule activation is approved." >&2
+            exit 1
           fi
+          SLOT="$INPUT_SLOT"
           case "$SLOT" in
             0|1|2) ;;
             *) echo "Invalid video slot '$SLOT'." >&2; exit 1 ;;
