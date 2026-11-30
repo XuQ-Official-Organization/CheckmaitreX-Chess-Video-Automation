@@ -24,6 +24,19 @@ export interface StartJobResult {
   payload?: StoredPayload;
 }
 
+function isValidVideoPayload(payload: StoredPayload): boolean {
+  return payload.contentSource === "llm"
+    && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
+    && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40
+    && payload.segments.every((segment) =>
+      Number.isInteger(segment.moveIndex)
+      && typeof segment.fen === "string"
+      && segment.fen.trim().length > 0
+      && typeof segment.text === "string"
+      && segment.text.trim().length > 0
+    );
+}
+
 export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
   const day = manilaDay();
 
@@ -72,8 +85,8 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     // Reuse the original generated content and embedded narration audio. This
     // avoids creating a duplicate video record when publishing needs a retry.
     const payload = JSON.parse(existing.payload) as StoredPayload;
-    if (payload.contentSource !== "llm") {
-      throw new Error("Refusing to render a legacy fallback or unverified content payload.");
+    if (!isValidVideoPayload(payload)) {
+      throw new Error("Refusing to render a legacy fallback or incomplete video payload.");
     }
     const now = new Date().toISOString();
     await env.DB.prepare(
@@ -158,6 +171,9 @@ export async function completeJob(
   if (!job) throw new Error(`unknown job ${jobId}`);
 
   const payload = JSON.parse(String(job.payload)) as StoredPayload;
+  if (!isValidVideoPayload(payload)) {
+    throw new Error("Refusing to complete a legacy fallback or incomplete video payload.");
+  }
   const qa = result.quality;
   const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
   const validQa = qa?.status === "PASS"
