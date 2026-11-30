@@ -104,6 +104,9 @@ jobs:
           assert_unauthorized "/jobs" "GET"
           assert_unauthorized "/videos" "GET"
           assert_unauthorized "/api/jobs?slot=0" "POST"
+          assert_unauthorized "/api/jobs/smoke-test-id" "GET"
+          assert_unauthorized "/api/jobs/smoke-test-id/complete" "POST"
+          assert_unauthorized "/api/jobs/smoke-test-id/fail" "POST"
 
           curl --connect-timeout 5 --max-time 15 --fail-with-body -sS "$WORKER_URL/jobs" \
             -H "x-api-token: $VIDEO_API_TOKEN" | jq -e 'type == "array"'
