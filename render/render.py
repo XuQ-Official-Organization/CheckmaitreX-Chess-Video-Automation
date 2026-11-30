@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render story-specific environments, consistent cast, camera moves and transitions."""
-import base64,json,os,shutil,subprocess,sys
+import base64,json,os,shutil,subprocess,sys,wave,math,struct
+from urllib.request import urlopen
 from fractions import Fraction
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
@@ -8,7 +9,7 @@ from scenes import draw_stage
 from environments import draw_environment,camera_box
 
 BG=(11,13,16); FG=(230,232,235); MUTED=(139,152,165); ACCENT=(246,130,31)
-TRACK=(30,35,41); BAND=(8,10,13); DEFAULT_FPS=30; MIN_VIDEO_DURATION=60.0; MAX_VIDEO_DURATION=180.0; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
+TRACK=(30,35,41); BAND=(8,10,13); DEFAULT_FPS=30; MIN_VIDEO_DURATION=60.0; MAX_VIDEO_DURATION=300.0; LEAD_IN,GAP,TAIL=2.5,.35,3.0; SUPER=1.5
 FONTS={False:["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"],
 True:["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]}
 LAYOUT={"landscape":{"size":(1920,1080),"margin":90,"brand_y":40,"brand_size":24,"band_y":.74,"body_size":44,"body_lines":3,"title_size":78,"sub_size":34},
@@ -89,7 +90,7 @@ def story_frame(orientation,payload,segment,t,index,total,cast):
     canvas=Image.new("RGB",(SW,SH),BG); d=ImageDraw.Draw(canvas)
     draw_environment(segment.get("environment","void"),d,t,SW,SH)
     stage_height=int(SH*(0.90 if orientation=="landscape" else 0.82))
-    draw_stage(d,segment,t,SW,stage_height,cast,payload.get("startFen"))
+    draw_stage(d,segment,t,SW,stage_height,cast,segment.get("fen") or payload.get("startFen"))
     cam=segment.get("camera") or {}; box=camera_box(cam.get("shot","wide"),cam.get("focus",.5),t,SW,SH)
     frame=canvas.crop(box).resize((W,H),Image.Resampling.LANCZOS)
     return text_band(frame,orientation,payload,segment,index,total)
@@ -136,6 +137,51 @@ def render_video(orientation,payload,durations,audio,output,work,tag,fps):
     if code: raise RuntimeError(f"ffmpeg failed for {orientation}:\n{err.read_text(errors='replace')[-2000:]}")
 def trim(source,output,seconds):
     run(["ffmpeg","-y","-i",str(source),"-t",f"{seconds:.3f}","-c:v","libx264","-preset","veryfast","-crf","23","-c:a","aac","-b:a","128k","-movflags","+faststart",str(output)])
+
+PIPER_VOICE = "en_US-ljspeech-high"
+
+def ensure_piper_voice(work):
+    voice_dir = work / "voice-models"
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    model = voice_dir / f"{PIPER_VOICE}.onnx"
+    config = voice_dir / f"{PIPER_VOICE}.onnx.json"
+    if not model.is_file() or model.stat().st_size == 0 or not config.is_file() or config.stat().st_size == 0:
+        run([sys.executable, "-m", "piper.download_voices", PIPER_VOICE, "--download-dir", str(voice_dir)])
+    if not model.is_file() or model.stat().st_size < 1_000_000 or not config.is_file():
+        raise RuntimeError("Piper voice download did not produce a complete model and config")
+    model_card = voice_dir / "MODEL_CARD.en_US-ljspeech-high"
+    if not model_card.is_file() or model_card.stat().st_size == 0:
+        card_url = "https://huggingface.co/rhasspy/piper-voices/raw/main/en/en_US/ljspeech/high/MODEL_CARD"
+        try:
+            with urlopen(card_url, timeout=30) as response:
+                model_card.write_bytes(response.read())
+        except Exception as exc:
+            raise RuntimeError(f"Could not verify and retain the Piper voice MODEL_CARD: {exc}") from exc
+    return model
+
+def synthesize_segment(text, output, model):
+    if not isinstance(text, str) or not text.strip():
+        raise RuntimeError("Narration segment is empty; refusing to render silent audio")
+    run([sys.executable, "-m", "piper", "--model", str(model), "--output_file", str(output),
+         "--sentence-silence", "0.12", "--", text.strip()])
+    if not output.is_file() or output.stat().st_size < 4096:
+        raise RuntimeError(f"Piper produced a missing or empty WAV file for {output.name}")
+    duration = probe(output)
+    if duration < 0.25:
+        raise RuntimeError(f"Piper produced an implausibly short narration segment ({duration:.2f}s)")
+    return output
+
+def audio_rms(path):
+    with wave.open(str(path), "rb") as source:
+        if source.getsampwidth() != 2:
+            raise RuntimeError(f"{path}: expected 16-bit PCM audio")
+        frames = source.readframes(source.getnframes())
+    if not frames:
+        return 0.0
+    count = len(frames) // 2
+    samples = struct.unpack("<" + "h" * count, frames[:count * 2])
+    return math.sqrt(sum(sample * sample for sample in samples) / count) / 32768.0
+
 def main():
     pp=Path(sys.argv[1] if len(sys.argv)>1 else "payload.json"); rp=Path(sys.argv[2] if len(sys.argv)>2 else "result.json")
     payload=json.loads(pp.read_text())
@@ -145,18 +191,34 @@ def main():
     if work.exists(): shutil.rmtree(work)
     (work/"audio").mkdir(parents=True); segments=payload["segments"]
     if not segments: raise RuntimeError("payload has no segments")
+    if len(segments) < 8 or len(segments) > 40:
+        raise RuntimeError(f"Video requires 8 to 40 narration segments; got {len(segments)}")
+    if any(not isinstance(seg,dict) or not isinstance(seg.get("text"),str) or not seg["text"].strip() for seg in segments):
+        raise RuntimeError("Every video segment must contain non-empty narration text")
     durations=[]
+    piper_model = None
+    if any(not seg.get("audioBase64") for seg in segments):
+        piper_model = ensure_piper_voice(work)
     for i,seg in enumerate(segments):
-        mp3=work/"audio"/f"{i:02d}.mp3"; mp3.write_bytes(base64.b64decode(seg["audioBase64"]))
         wav=work/"audio"/f"{i:02d}.wav"
-        run(["ffmpeg","-y","-i",str(mp3),"-ar","44100","-ac","1","-c:a","pcm_s16le",str(wav)])
+        if seg.get("audioBase64"):
+            source=work/"audio"/f"{i:02d}.mp3"
+            source.write_bytes(base64.b64decode(seg["audioBase64"]))
+            run(["ffmpeg","-y","-i",str(source),"-ar","44100","-ac","1","-c:a","pcm_s16le",str(wav)])
+        else:
+            synthesize_segment(seg.get("text"),wav,piper_model)
+            normalized=work/"audio"/f"{i:02d}_normalized.wav"
+            run(["ffmpeg","-y","-i",str(wav),"-ar","44100","-ac","1","-c:a","pcm_s16le",str(normalized)])
+            normalized.replace(wav)
+        if audio_rms(wav) < 0.003:
+            raise RuntimeError(f"Narration segment {i + 1} is silent or too quiet")
         durations.append(probe(wav))
     audio=build_audio(payload,work); landscape=work/"landscape.mp4"; vertical=work/"vertical.mp4"
     render_video("landscape",payload,durations,audio,landscape,work,"l",fps)
     render_video("vertical",payload,durations,audio,vertical,work,"v",fps)
     total=probe(landscape)
     if total < MIN_VIDEO_DURATION or total > MAX_VIDEO_DURATION:
-        raise RuntimeError(f"Video duration must be between 1 and 3 minutes; got {total:.2f}s")
+        raise RuntimeError(f"Video duration must be between 1 and 5 minutes; got {total:.2f}s")
     landscape_meta=verify_video(landscape,(1920,1080),fps,total)
     vertical_meta=verify_video(vertical,(1080,1920),fps,total)
     short=None; limit=float(payload.get("verticalShortMaxSec") or 175)
