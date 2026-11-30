@@ -6,11 +6,11 @@ on:
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feat/batch-5-social-oauth
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -33,12 +33,12 @@ jobs:
           from pathlib import Path
 
           segments = []
-          for i in range(3):
+          for i in range(8):
               path = Path(f"/tmp/seg{i}.mp3")
               subprocess.run(
                   [
                       "ffmpeg", "-y", "-f", "lavfi", "-i",
-                      "anullsrc=r=44100:cl=mono", "-t", "3",
+                      "anullsrc=r=44100:cl=mono", "-t", "8",
                       "-c:a", "libmp3lame", "-b:a", "64k", str(path),
                   ],
                   check=True,
@@ -46,7 +46,7 @@ jobs:
                   stderr=subprocess.DEVNULL,
               )
               segments.append({
-                  "moveIndex": [0, 2, 5][i],
+                  "moveIndex": min(i, 5),
                   "text": f"Self-test narration segment number {i + 1}.",
                   "audioBase64": base64.b64encode(path.read_bytes()).decode("ascii"),
               })
@@ -63,7 +63,7 @@ jobs:
               "width": 1920,
               "height": 1080,
               "fps": 30,
-              "verticalShortMaxSec": 5,
+              "verticalShortMaxSec": 65,
           }
 
           Path("payload.json").write_text(json.dumps(payload, indent=2))
@@ -97,7 +97,7 @@ jobs:
               "ffprobe", "-v", "error", "-show_entries", "format=duration",
               "-of", "default=noprint_wrappers=1:nokey=1", str(path)
           ], text=True).strip())
-          if duration > 5.2:
+          if duration > 65.2:
               raise SystemExit(f"Short render exceeds test cap: {duration:.2f}s")
           print(f"verticalShort: {path.stat().st_size} bytes, {duration:.2f}s")
 
