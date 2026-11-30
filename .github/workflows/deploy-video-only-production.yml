@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           healthy=false
           for attempt in {1..12}; do
-            if curl --connect-timeout 5 --max-time 15 -fsS "$WORKER_URL/health" -o /tmp/health.json \
+            if curl --connect-timeout 3 --max-time 5 -fsS "$WORKER_URL/health" -o /tmp/health.json \
               && jq -e '.ok == true and .service == "video-only"' /tmp/health.json >/dev/null; then
               healthy=true
               break
@@ -85,7 +85,7 @@ jobs:
             sleep 5
           done
           if [ "$healthy" != true ]; then
-            echo "Worker health check did not become ready within 60 seconds." >&2
+            echo "Worker health check did not become ready within approximately 120 seconds." >&2
             cat /tmp/health.json 2>/dev/null || true
             exit 1
           fi
