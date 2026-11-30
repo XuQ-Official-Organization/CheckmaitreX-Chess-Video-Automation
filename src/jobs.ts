@@ -191,6 +191,9 @@ export async function completeJob(
     && result.variants.landscape.startsWith("github-actions-artifact://runs/")
     && typeof result.variants?.vertical === "string"
     && result.variants.vertical.startsWith("github-actions-artifact://runs/")
+    && typeof result.artifactRunUrl === "string"
+    && result.artifactRunUrl.startsWith("https://github.com/XuQ-Official-Organization/CheckmaitreX-Chess-Video-Automation/actions/runs/")
+    && /^[0-9]+$/.test(result.artifactRunUrl.split("/").pop() ?? "")
     && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
     && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
     && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
@@ -215,7 +218,7 @@ export async function completeJob(
          ply_count = excluded.ply_count`,
     ).bind(
       jobId, job.day, job.slot, job.angle, job.topic_key, job.title, job.subtitle,
-      result.variants.landscape, JSON.stringify(result.variants), result.durationSec,
+      result.variants.landscape, JSON.stringify({ ...result.variants, artifactRunUrl: result.artifactRunUrl }), result.durationSec,
       result.sizeBytes, payload.moves.length, payload.contentSource, payload.seed,
       reviewStatus, now, jobId,
     ),
