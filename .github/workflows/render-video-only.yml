@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: video-only-\${{ github.event.inputs.slot || 'manual' }}
+  group: video-only-${{ github.event.inputs.slot || 'manual' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,7 +25,7 @@ jobs:
       - name: Check out the isolated video pipeline
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.ref }}
+          ref: ${{ github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,9 +43,9 @@ jobs:
       - name: Request a video-generation job
         id: job
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
-          SLOT: \${{ github.event.inputs.slot }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          SLOT: ${{ github.event.inputs.slot }}
         run: |
           set -euo pipefail
           test -n "$WORKER_URL" || { echo "WORKER_URL secret is missing" >&2; exit 1; }
@@ -76,7 +76,7 @@ jobs:
         if: success() && steps.job.outputs.skip == ''
         uses: actions/upload-artifact@v4
         with:
-          name: chess-videos-\${{ github.run_number }}
+          name: chess-videos-${{ github.run_number }}
           path: |
             work/landscape.mp4
             work/vertical.mp4
@@ -87,8 +87,8 @@ jobs:
       - name: Prepare temporary artifact references
         if: success() && steps.job.outputs.skip == ''
         env:
-          RUN_ID: \${{ github.run_id }}
-          RUN_NUMBER: \${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           BASE="github-actions-artifact://runs/$RUN_ID/chess-videos-$RUN_NUMBER"
@@ -101,8 +101,8 @@ jobs:
       - name: Record video-generation metadata
         if: success() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id)
@@ -116,8 +116,8 @@ jobs:
       - name: Report render failure
         if: failure() && steps.job.outputs.skip == ''
         env:
-          WORKER_URL: \${{ secrets.WORKER_URL }}
-          API_TOKEN: \${{ secrets.API_TOKEN }}
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
           set -euo pipefail
           JOB_ID=$(cat job_id 2>/dev/null || echo "")
