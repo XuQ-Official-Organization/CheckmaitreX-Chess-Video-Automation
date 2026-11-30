@@ -118,7 +118,6 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     moves: content.moves,
     cast: content.cast,
     segments,
-    outputPrefix: `videos/${jobId}`,
     width: Number(env.VIDEO_WIDTH) || 1920,
     height: Number(env.VIDEO_HEIGHT) || 1080,
     fps: Number(env.FPS) || 30,
@@ -182,8 +181,10 @@ export async function completeJob(
       && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
       && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
     ))
-    && typeof result.variants?.landscape === "string" && result.variants.landscape.length > 0
-    && typeof result.variants?.vertical === "string" && result.variants.vertical.length > 0
+    && typeof result.variants?.landscape === "string"
+    && result.variants.landscape.startsWith("github-actions-artifact://runs/")
+    && typeof result.variants?.vertical === "string"
+    && result.variants.vertical.startsWith("github-actions-artifact://runs/")
     && Number.isFinite(result.durationSec) && result.durationSec >= 60 && result.durationSec <= 300
     && result.segmentCount === expectedSegments && expectedSegments >= 8 && expectedSegments <= 40
     && Number.isFinite(result.sizeBytes) && result.sizeBytes > 0;
@@ -191,6 +192,8 @@ export async function completeJob(
   const reviewStatus = "generated";
   const now = new Date().toISOString();
 
+  // The legacy r2_key column is retained for existing D1 compatibility.
+  // It stores only the temporary GitHub Actions artifact URI, never an object-storage key.
   await env.DB.prepare(
     `INSERT INTO videos
        (id, day, slot, angle, topic_key, title, subtitle, r2_key, variants,
