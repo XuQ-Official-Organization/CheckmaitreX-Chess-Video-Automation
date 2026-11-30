@@ -27,7 +27,7 @@ jobs:
       VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
       WORKER_NAME: checkmaitrex-media-video-automation
     steps:
-      - name: Check out the approved feature branch
+      - name: Check out the isolated video pipeline
         uses: actions/checkout@v4
         with:
           ref: integration/video-only-pipeline
@@ -84,6 +84,8 @@ jobs:
           set -euo pipefail
           curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
             -H "x-api-token: $VIDEO_API_TOKEN" -o job.json
+          DAY=$(jq -er '.day | strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))' job.json | tr -d '-')
+          echo "day=$DAY" >> "$GITHUB_OUTPUT"
           STATUS=$(jq -r '.status // empty' job.json)
           if [ "$STATUS" = "already_rendering" ]; then
             echo "skip=already_rendering" >> "$GITHUB_OUTPUT"
@@ -109,10 +111,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chess-videos-${{ github.run_number }}
-          path: |
-            work/landscape.mp4
-            work/vertical.mp4
-            work/vertical_short.mp4
+          path: work/*.mp4
           if-no-files-found: error
           retention-days: 90
 
@@ -122,14 +121,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SLOT: ${{ steps.slot.outputs.slot }}
+          DAY: ${{ steps.job.outputs.day }}
         shell: bash
         run: |
           set -euo pipefail
-          DAY=$(date -u -d '+8 hours' +%Y%m%d)
+          test -n "$DAY"
           TAG="video-$DAY-slot$SLOT"
           TITLE="CheckmaitreX Media — $DAY — Slot $SLOT"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
           fi
           gh release upload "$TAG" work/landscape.mp4 work/vertical.mp4 --clobber
           if [ -s work/vertical_short.mp4 ]; then
