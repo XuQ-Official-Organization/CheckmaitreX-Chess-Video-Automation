@@ -19,6 +19,7 @@ export interface StoredPayload extends RenderPayload {
 }
 
 export interface StartJobResult {
+  day: string;
   status: "ready" | "already_rendering";
   jobId?: string;
   payload?: StoredPayload;
@@ -50,7 +51,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .first<{ id: string }>();
 
   const existing = await env.DB.prepare(
-    "SELECT id, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
+    "SELECT id, day, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
   )
     .bind(day, slot)
     .first<{ id: string; payload: string; status: string; updated_at: string }>();
@@ -72,7 +73,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       // for 75 minutes, then recover it if the runner disappeared without
       // reporting a failure (for example, a cancelled Actions run).
       if (Number.isFinite(lastUpdated) && ageMs < 75 * 60 * 1000) {
-        return { status: "already_rendering", jobId: existing.id };
+        return { day: existing.day, status: "already_rendering", jobId: existing.id };
       }
     }
 
@@ -89,7 +90,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       .bind(now, existing.id)
       .run();
 
-    return { status: "ready", jobId: existing.id, payload };
+    return { day: existing.day, status: "ready", jobId: existing.id, payload };
   }
 
   const angle = pickAngle(day);
@@ -150,7 +151,7 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     )
     .run();
 
-  return { status: "ready", jobId, payload };
+  return { day, status: "ready", jobId, payload };
 }
 
 export async function completeJob(
