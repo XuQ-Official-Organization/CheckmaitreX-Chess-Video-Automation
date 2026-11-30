@@ -1,0 +1,189 @@
+name: Generate chess videos only
+
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Video slot: 0, 1, or 2"
+        type: choice
+        options: ["0", "1", "2"]
+        required: true
+        default: "0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: video-only-${{ github.event.inputs.slot }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 96ca1d65d1a3c5be5038b636d0ef4986
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
+      WORKER_NAME: checkmaitrex-media-video-automation
+    steps:
+      - name: Check out the approved feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: integration/video-only-pipeline
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install renderer dependencies
+        run: pip install -r render/requirements.txt
+
+      - name: Resolve video slot
+        id: slot
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SLOT: ${{ github.event.inputs.slot }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            echo "Only manual video generation is enabled until schedule activation is approved." >&2
+            exit 1
+          fi
+          SLOT="$INPUT_SLOT"
+          case "$SLOT" in
+            0|1|2) ;;
+            *) echo "Invalid video slot '$SLOT'." >&2; exit 1 ;;
+          esac
+          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve dedicated production Worker URL
+        id: worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "CLOUDFLARE_API_TOKEN repository secret is missing" >&2; exit 1; }
+          test "${#VIDEO_API_TOKEN}" -ge 32 || { echo "VIDEO_API_TOKEN repository secret must contain at least 32 characters" >&2; exit 1; }
+          SUBDOMAIN=$(curl --fail-with-body -sS \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -er '.result.subdomain')
+          echo "url=https://$WORKER_NAME.$SUBDOMAIN.workers.dev" >> "$GITHUB_OUTPUT"
+
+      - name: Request a video-generation job
+        id: job
+        env:
+          WORKER_URL: ${{ steps.worker.outputs.url }}
+          SLOT: ${{ steps.slot.outputs.slot }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
+            -H "x-api-token: $VIDEO_API_TOKEN" -o job.json
+          STATUS=$(jq -r '.status // empty' job.json)
+          if [ "$STATUS" = "already_rendering" ]; then
+            echo "skip=already_rendering" >> "$GITHUB_OUTPUT"
+            echo "A render for this slot is already active; no duplicate was started."
+            exit 0
+          fi
+          if [ "$STATUS" != "ready" ]; then
+            cat job.json
+            echo "Worker did not return a renderable video job." >&2
+            exit 1
+          fi
+          jq -e '.jobId and .payload' job.json >/dev/null
+          jq '.payload' job.json > payload.json
+          jq -r '.jobId' job.json > job_id
+          echo "skip=" >> "$GITHUB_OUTPUT"
+
+      - name: Render landscape and vertical videos
+        if: steps.job.outputs.skip == ''
+        run: python render/render.py payload.json result.json
+
+      - name: Upload generated MP4 files
+        if: success() && steps.job.outputs.skip == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: chess-videos-${{ github.run_number }}
+          path: |
+            work/landscape.mp4
+            work/vertical.mp4
+            work/vertical_short.mp4
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish permanent video release assets
+        if: success() && steps.job.outputs.skip == ''
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ steps.slot.outputs.slot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DAY=$(date -u -d '+8 hours' +%Y%m%d)
+          TAG="video-$DAY-slot$SLOT"
+          TITLE="CheckmaitreX Media — $DAY — Slot $SLOT"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
+          fi
+          gh release upload "$TAG" work/landscape.mp4 work/vertical.mp4 --clobber
+          if [ -s work/vertical_short.mp4 ]; then
+            gh release upload "$TAG" work/vertical_short.mp4 --clobber
+          else
+            gh release delete-asset "$TAG" vertical_short.mp4 --yes >/dev/null 2>&1 || true
+          fi
+          RELEASE_URL=$(gh release view "$TAG" --json url --jq '.url')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare permanent video download references
+        if: success() && steps.job.outputs.skip == ''
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG"
+          RUN_URL="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+          jq --arg base "$BASE" --arg runUrl "$RUN_URL" '
+            .variants.landscape = ($base + "/landscape.mp4") |
+            .variants.vertical = ($base + "/vertical.mp4") |
+            .variants.verticalShort = (if .variants.verticalShort then $base + "/vertical_short.mp4" else null end) |
+            .artifactRunUrl = $runUrl
+          ' result.json > artifact-result.json
+
+      - name: Record video-generation metadata
+        if: success() && steps.job.outputs.skip == ''
+        env:
+          WORKER_URL: ${{ steps.worker.outputs.url }}
+          VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          JOB_ID=$(cat job_id)
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/complete" \
+            -H "x-api-token: $VIDEO_API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @artifact-result.json -o complete.json
+          cat complete.json
+          jq -e '.videoId and .reviewStatus == "generated"' complete.json >/dev/null
+
+      - name: Report render failure
+        if: failure() && steps.job.outputs.skip == ''
+        env:
+          WORKER_URL: ${{ steps.worker.outputs.url }}
+          VIDEO_API_TOKEN: ${{ secrets.VIDEO_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          JOB_ID=$(cat job_id 2>/dev/null || echo "")
+          if [ -n "$JOB_ID" ]; then
+            curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs/$JOB_ID/fail" \
+              -H "x-api-token: $VIDEO_API_TOKEN" \
+              -H "content-type: application/json" \
+              -d '{"error":"video-only render failed; see the Actions log"}'
+          fi
