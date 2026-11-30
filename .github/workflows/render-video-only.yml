@@ -124,20 +124,23 @@ jobs:
             work/vertical.mp4
             work/vertical_short.mp4
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 90
 
       - name: Prepare temporary artifact references
         if: success() && steps.job.outputs.skip == ''
         env:
           RUN_ID: ${{ github.run_id }}
           RUN_NUMBER: ${{ github.run_number }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           BASE="github-actions-artifact://runs/$RUN_ID/chess-videos-$RUN_NUMBER"
-          jq --arg base "$BASE" '
+          RUN_URL="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
+          jq --arg base "$BASE" --arg runUrl "$RUN_URL" '
             .variants.landscape = ($base + "/landscape.mp4") |
             .variants.vertical = ($base + "/vertical.mp4") |
-            .variants.verticalShort = (if .variants.verticalShort then $base + "/vertical_short.mp4" else null end)
+            .variants.verticalShort = (if .variants.verticalShort then $base + "/vertical_short.mp4" else null end) |
+            .artifactRunUrl = $runUrl
           ' result.json > artifact-result.json
 
       - name: Record video-generation metadata
