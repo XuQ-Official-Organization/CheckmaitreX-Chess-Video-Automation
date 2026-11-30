@@ -73,8 +73,15 @@ export default {
       const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
       if (completeMatch && method === "POST") {
         if (!authorized(request, env)) return unauthorized();
-        const body = (await request.json()) as RenderResult;
-        if (!body?.variants?.landscape || !body?.variants?.vertical) {
+        const rawBody = await request.text();
+        if (rawBody.length > 64 * 1024) return json({ error: "request body too large" }, 413);
+        let body: RenderResult;
+        try {
+          body = JSON.parse(rawBody) as RenderResult;
+        } catch {
+          return json({ error: "invalid JSON body" }, 400);
+        }
+        if (!body || typeof body !== "object" || !body.variants?.landscape || !body.variants?.vertical) {
           return json({ error: "landscape and vertical artifact references are required" }, 400);
         }
         return json(await completeJob(env, completeMatch[1], body));
@@ -105,7 +112,8 @@ export default {
       }
       return json({ error: "not found", path }, 404);
     } catch (err) {
-      return json({ error: (err as Error).message }, 500);
+      console.error("Video API request failed", err);
+      return json({ error: "internal server error" }, 500);
     }
   },
 } satisfies ExportedHandler<Env>;
