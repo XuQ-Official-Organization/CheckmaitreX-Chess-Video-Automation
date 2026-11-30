@@ -39,6 +39,36 @@ function unauthorized(): Response {
   return json({ error: "unauthorized", hint: "pass the x-api-token header or a Bearer token" }, 401);
 }
 
+async function readLimitedText(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 /** Video-only API. No publishing, social-account, OAuth, or review endpoints. */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -79,8 +109,8 @@ export default {
       const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
       if (completeMatch && method === "POST") {
         if (!(await authorized(request, env))) return unauthorized();
-        const rawBody = await request.text();
-        if (rawBody.length > 64 * 1024) return json({ error: "request body too large" }, 413);
+        const rawBody = await readLimitedText(request, 64 * 1024);
+        if (rawBody === null) return json({ error: "request body too large" }, 413);
         let body: RenderResult;
         try {
           body = JSON.parse(rawBody) as RenderResult;
@@ -96,8 +126,8 @@ export default {
       const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
       if (failMatch && method === "POST") {
         if (!(await authorized(request, env))) return unauthorized();
-        const rawBody = await request.text();
-        if (rawBody.length > 8 * 1024) return json({ error: "request body too large" }, 413);
+        const rawBody = await readLimitedText(request, 8 * 1024);
+        if (rawBody === null) return json({ error: "request body too large" }, 413);
         let body: { error?: unknown };
         try {
           body = rawBody ? JSON.parse(rawBody) as { error?: unknown } : {};
