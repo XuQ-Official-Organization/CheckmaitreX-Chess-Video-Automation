@@ -1,0 +1,34 @@
+name: Full video architecture checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [integration/full-video-architecture]
+
+permissions:
+  contents: read
+
+jobs:
+  worker-and-content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck Worker and existing social/OAuth routes
+        run: npm run typecheck
+      - name: Test AI content generation and slot assignments
+        run: npm run test:video-content
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install renderer test dependency
+        run: pip install "Pillow>=10.4,<12"
+      - name: Test renderer and narration QA
+        run: python -m unittest discover -s tests -p "test_video_renderer.py"
