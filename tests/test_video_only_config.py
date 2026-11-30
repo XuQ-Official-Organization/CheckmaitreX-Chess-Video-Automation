@@ -1,0 +1,40 @@
+import json
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class VideoOnlyIsolationTests(unittest.TestCase):
+    def test_schema_is_additive_and_has_no_social_tables(self):
+        schema = (ROOT / "schema.sql").read_text(encoding="utf-8").lower()
+        self.assertNotIn("drop table", schema)
+        self.assertIn("create table if not exists videos", schema)
+        self.assertIn("create table if not exists render_jobs", schema)
+        self.assertNotIn("create table if not exists posts", schema)
+        self.assertNotIn("create table if not exists social_accounts", schema)
+        self.assertIn("unique index if not exists idx_render_jobs_day_slot", schema)
+        self.assertIn("unique index if not exists idx_videos_day_slot", schema)
+
+    def test_package_scripts_cannot_target_production_or_deploy(self):
+        package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        scripts = package.get("scripts", {})
+        self.assertNotIn("deploy", scripts)
+        self.assertNotIn("db:init", scripts)
+        self.assertEqual(
+            scripts.get("db:init:local"),
+            "wrangler d1 execute checkmaitrex-video-only-db --local --file=./schema.sql",
+        )
+        self.assertFalse(any("--remote" in command for command in scripts.values()))
+
+    def test_worker_configuration_is_fail_closed_and_separate(self):
+        config = (ROOT / "wrangler.jsonc").read_text(encoding="utf-8")
+        self.assertIn('"name": "checkmaitrex-video-only"', config)
+        self.assertIn('"database_name": "checkmaitrex-video-only-db"', config)
+        self.assertIn("REQUIRES_APPROVED_VIDEO_ONLY_D1_DATABASE", config)
+        self.assertNotIn('"database_name": "chess-video-db"', config)
+
+
+if __name__ == "__main__":
+    unittest.main()
