@@ -29,5 +29,7 @@ jobs:
           python-version: "3.12"
       - name: Install renderer test dependency
         run: pip install "Pillow>=10.4,<12"
+      - name: Test render trigger routing
+        run: python -m unittest discover -s tests -p "test_render_trigger.py"
       - name: Test renderer and narration QA
         run: python -m unittest discover -s tests -p "test_video_renderer.py"
