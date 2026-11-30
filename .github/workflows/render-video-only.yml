@@ -15,7 +15,7 @@ on:
         default: "0"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: video-only-${{ github.event.inputs.slot || (github.event.schedule == '0 4 * * *' && '0') || (github.event.schedule == '0 10 * * *' && '1') || (github.event.schedule == '0 13 * * *' && '2') || 'manual' }}
@@ -126,15 +126,38 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Prepare temporary artifact references
+      - name: Publish permanent video release assets
+        if: success() && steps.job.outputs.skip == ''
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ steps.slot.outputs.slot }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DAY=$(date -u -d '+8 hours' +%Y%m%d)
+          TAG="video-$DAY-slot$SLOT"
+          TITLE="CheckmaitreX Media — $DAY — Slot $SLOT"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatically generated chess video. Landscape and vertical MP4 variants."
+          fi
+          gh release upload "$TAG" work/landscape.mp4 work/vertical.mp4 --clobber
+          if [ -s work/vertical_short.mp4 ]; then
+            gh release upload "$TAG" work/vertical_short.mp4 --clobber
+          fi
+          RELEASE_URL=$(gh release view "$TAG" --json url --jq '.url')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare permanent video download references
         if: success() && steps.job.outputs.skip == ''
         env:
           RUN_ID: ${{ github.run_id }}
-          RUN_NUMBER: ${{ github.run_number }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          BASE="github-actions-artifact://runs/$RUN_ID/chess-videos-$RUN_NUMBER"
+          BASE="https://github.com/$REPOSITORY/releases/download/$RELEASE_TAG"
           RUN_URL="https://github.com/$REPOSITORY/actions/runs/$RUN_ID"
           jq --arg base "$BASE" --arg runUrl "$RUN_URL" '
             .variants.landscape = ($base + "/landscape.mp4") |
