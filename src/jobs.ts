@@ -176,11 +176,14 @@ export async function completeJob(
     && qa.landscape.fps === payload.fps && qa.vertical.fps === payload.fps
     && Math.abs(qa.landscape.durationSec - result.durationSec) <= 0.75
     && Math.abs(qa.vertical.durationSec - result.durationSec) <= 0.75
-    && (!result.variants.verticalShort || (
-      qa.verticalShort?.width === 1080 && qa.verticalShort?.height === 1920
-      && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
-      && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
-    ))
+    && (result.durationSec > payload.verticalShortMaxSec
+      ? typeof result.variants?.verticalShort === "string"
+        && result.variants.verticalShort.startsWith("github-actions-artifact://runs/")
+        && qa.verticalShort?.width === 1080 && qa.verticalShort?.height === 1920
+        && qa.verticalShort?.fps === payload.fps && qa.verticalShort?.audio === true
+        && qa.verticalShort.durationSec > 0
+        && qa.verticalShort.durationSec <= payload.verticalShortMaxSec + 0.5
+      : result.variants?.verticalShort == null)
     && typeof result.variants?.landscape === "string"
     && result.variants.landscape.startsWith("github-actions-artifact://runs/")
     && typeof result.variants?.vertical === "string"
