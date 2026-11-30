@@ -16,17 +16,23 @@ function tokenFrom(request: Request): string | null {
   return null;
 }
 
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
+async function safeEqual(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [left, right] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  const x = new Uint8Array(left);
+  const y = new Uint8Array(right);
   let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  for (let i = 0; i < x.length; i += 1) diff |= x[i] ^ y[i];
   return diff === 0;
 }
 
-function authorized(request: Request, env: Env): boolean {
+async function authorized(request: Request, env: Env): Promise<boolean> {
   if (!env.VIDEO_API_TOKEN) return false;
   const provided = tokenFrom(request);
-  return provided !== null && safeEqual(provided, env.VIDEO_API_TOKEN);
+  return provided !== null && await safeEqual(provided, env.VIDEO_API_TOKEN);
 }
 
 function unauthorized(): Response {
@@ -54,7 +60,7 @@ export default {
         return json({ ok: true, service: "video-only", day: manilaDay() });
       }
       if (path === "/api/jobs" && method === "POST") {
-        if (!authorized(request, env)) return unauthorized();
+        if (!(await authorized(request, env))) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
         if (!Number.isInteger(slot) || slot < 0 || slot > 2) return json({ error: "slot must be 0, 1 or 2" }, 400);
         return json(await startJob(env, slot));
@@ -62,7 +68,7 @@ export default {
 
       const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
       if (jobMatch && method === "GET") {
-        if (!authorized(request, env)) return unauthorized();
+        if (!(await authorized(request, env))) return unauthorized();
         const row = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, status, error, created_at, updated_at FROM render_jobs WHERE id = ?",
         ).bind(jobMatch[1]).first();
@@ -72,7 +78,7 @@ export default {
 
       const completeMatch = path.match(/^\/api\/jobs\/([^/]+)\/complete$/);
       if (completeMatch && method === "POST") {
-        if (!authorized(request, env)) return unauthorized();
+        if (!(await authorized(request, env))) return unauthorized();
         const rawBody = await request.text();
         if (rawBody.length > 64 * 1024) return json({ error: "request body too large" }, 413);
         let body: RenderResult;
@@ -89,14 +95,22 @@ export default {
 
       const failMatch = path.match(/^\/api\/jobs\/([^/]+)\/fail$/);
       if (failMatch && method === "POST") {
-        if (!authorized(request, env)) return unauthorized();
-        const body = (await request.json().catch(() => ({}))) as { error?: string };
-        await failJob(env, failMatch[1], body.error ?? "render failed");
+        if (!(await authorized(request, env))) return unauthorized();
+        const rawBody = await request.text();
+        if (rawBody.length > 8 * 1024) return json({ error: "request body too large" }, 413);
+        let body: { error?: unknown };
+        try {
+          body = rawBody ? JSON.parse(rawBody) as { error?: unknown } : {};
+        } catch {
+          return json({ error: "invalid JSON body" }, 400);
+        }
+        const error = typeof body?.error === "string" ? body.error.slice(0, 2000) : "render failed";
+        await failJob(env, failMatch[1], error);
         return json({ ok: true });
       }
 
       if (path === "/jobs" && method === "GET") {
-        if (!authorized(request, env)) return unauthorized();
+        if (!(await authorized(request, env))) return unauthorized();
         const rows = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, status, error, created_at, updated_at FROM render_jobs ORDER BY created_at DESC LIMIT 50",
         ).all();
@@ -104,7 +118,7 @@ export default {
       }
 
       if (path === "/videos" && method === "GET") {
-        if (!authorized(request, env)) return unauthorized();
+        if (!(await authorized(request, env))) return unauthorized();
         const rows = await env.DB.prepare(
           "SELECT id, day, slot, angle, title, duration_sec, size_bytes, content_source, review_status, created_at FROM videos ORDER BY created_at DESC LIMIT 50",
         ).all();
