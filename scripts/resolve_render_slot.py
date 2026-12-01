@@ -10,7 +10,7 @@ SCHEDULES = {0: (6, 5), 1: (12, 5), 2: (18, 5), 3: (0, 5)}
 KNOWN_CRONS = {"5 22 * * *", "5 4 * * *", "5 10 * * *", "5 16 * * *"}
 RECOVERY_WINDOW = timedelta(hours=3, minutes=30)
 
-def resolve_slot(event_name: str, schedule: str, manual_slot: str, now: datetime, manual_day: str = \"\") -> tuple[int | None, str, str]:
+def resolve_slot(event_name: str, schedule: str, manual_slot: str, now: datetime, manual_day: str = "") -> tuple[int | None, str, str]:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     if event_name == "workflow_dispatch":
