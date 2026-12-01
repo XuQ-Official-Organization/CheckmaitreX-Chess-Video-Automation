@@ -154,7 +154,7 @@ async function testIllegalChessLineFailsClosed() {
 }
 
 function testValidationFeedbackIncludesEveryLegalMove() {
-  const result = validateLine(null, ["Qh9"]);
+  const result = validateLine(null, ["Qh9", "e5", "Nf3", "Nc6"]);
   assert(!result.ok && Boolean(result.error), "an invalid SAN move must be rejected");
   assert(result.error?.includes("All legal moves here (20):"), "validation must disclose the complete legal move count");
   assert(result.error?.includes("h4") && result.error.includes("Na3"), "validation must include legal moves beyond the former 14-move truncation");
