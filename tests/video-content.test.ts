@@ -139,18 +139,16 @@ async function testOpenAIChatCompletionResponseShape() {
 
 async function testRejectedResponseFeedsFeedbackIntoRetry() {
   let calls = 0;
-  let secondPrompt = "";
+  let retryPrompt = "";
   const env = {
     AI: {
       run: async (_model: unknown, options: unknown) => {
         calls += 1;
         const request = options as { messages: Array<{ role: string; content: string }> };
-        if (calls === 2) secondPrompt = request.messages.find((message) => message.role === "user")?.content ?? "";
-        return {
-          response: calls === 1
-            ? makePlan(["e4", "e5", "Nf3", "Qh9"])
-            : makePlan(["e4", "e5", "Nf3", "Nc6"]),
-        };
+        if (calls === 3) retryPrompt = request.messages.find((message) => message.role === "user")?.content ?? "";
+        if (calls === 1) return { response: makePlan(["e4", "e5", "Nf3", "Qh9"]) };
+        if (calls === 2) return { response: { moves: ["e4", "e5", "Nf3", "Qh9"] } };
+        return { response: makePlan(["e4", "e5", "Nf3", "Nc6"]) };
       },
     },
   } as unknown as Env;
@@ -160,8 +158,9 @@ async function testRejectedResponseFeedsFeedbackIntoRetry() {
     recentTitles: [],
     targetSeconds: 60,
   });
-  assert(result.attempts === 2, "the second attempt should repair the rejected first plan");
-  assert(secondPrompt.includes("chess line rejected"), "the next prompt must include the actual validation feedback");
+  assert(result.attempts === 2, "the full-plan retry should repair a failed targeted repair");
+  assert(calls === 3, "one targeted repair should be followed by one bounded full-plan retry");
+  assert(retryPrompt.includes("chess line rejected"), "the next full-plan prompt must include validation feedback");
 }
 
 async function testShortNarrationGetsSpecificRepairInstructions() {
