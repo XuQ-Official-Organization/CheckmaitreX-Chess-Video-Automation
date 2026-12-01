@@ -174,12 +174,12 @@ export default {
             `INSERT INTO posts (id, video_id, platform, status, platform_post_id, post_url, error, attempts, posted_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
              ON CONFLICT(video_id, platform) DO UPDATE SET
-               status = excluded.status,
-               platform_post_id = excluded.platform_post_id,
-               post_url = excluded.post_url,
-               error = excluded.error,
-               attempts = posts.attempts + 1,
-               posted_at = excluded.posted_at`,
+               status = CASE WHEN posts.status = 'posted' THEN 'posted' ELSE excluded.status END,
+               platform_post_id = COALESCE(posts.platform_post_id, excluded.platform_post_id),
+               post_url = COALESCE(posts.post_url, excluded.post_url),
+               error = CASE WHEN posts.status = 'posted' THEN NULL ELSE excluded.error END,
+               attempts = posts.attempts + CASE WHEN posts.status = 'posted' THEN 0 ELSE 1 END,
+               posted_at = COALESCE(posts.posted_at, excluded.posted_at)`,
           )
             .bind(
               crypto.randomUUID(),
