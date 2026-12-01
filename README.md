@@ -71,6 +71,10 @@ Never commit secret values or paste them into issues, PRs, or logs. Use a high-e
 
 The staging Worker is not deployed by pull-request CI and has no production OAuth credentials copied into it. After PR merge, the manually triggered `Deploy and verify staging Worker` workflow applies only the additive staging migrations, deploys the staging Worker, and checks its public health endpoint. Running that workflow is a staging write and requires explicit owner approval. Before authenticated staging tests, configure distinct `REVIEW_TOKEN` and `TOKEN_ENCRYPTION_KEY` secrets; add Facebook/Google OAuth credentials only if an approved staging OAuth test requires them. No staging resources are changed by this repository configuration alone.
 
+## Private browser access
+
+Private API calls use the `x-api-token` header (or a Bearer header); API query-string tokens are not accepted. The `/connect?token=...` and `/review?token=...` entry URLs accept the token once, immediately redirect to a clean URL, and establish a one-hour `HttpOnly; Secure; SameSite=Strict` browser session cookie. Links within the private pages no longer carry the token. The OAuth callback continues to validate its one-time state record.
+
 ## Database safety
 
 - `schema.sql` contains destructive table drops and is for **local initialization only**.
