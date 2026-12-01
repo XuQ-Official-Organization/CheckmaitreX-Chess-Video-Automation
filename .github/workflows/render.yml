@@ -8,6 +8,11 @@ on:
     - cron: "5 16 * * *"  # 12:05 AM Manila — Cinematic Aftermath
   workflow_dispatch:
     inputs:
+      day:
+        description: "Original Manila schedule date (YYYY-MM-DD); leave blank for today"
+        type: string
+        required: false
+        default: ""
       slot:
         description: "Slot: 0 Opening Feature, 1 Human Decision, 2 Board Turning Point, 3 Cinematic Aftermath"
         type: choice
@@ -44,11 +49,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
           MANUAL_SLOT: ${{ github.event.inputs.slot }}
+          MANUAL_DAY: ${{ github.event.inputs.day }}
         run: >-
           python3 scripts/resolve_render_slot.py
           --event-name "${EVENT_NAME}"
           --schedule "${EVENT_SCHEDULE}"
           --manual-slot "${MANUAL_SLOT}"
+          --manual-day "${MANUAL_DAY}"
 
   render:
     needs: resolve
