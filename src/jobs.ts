@@ -56,6 +56,13 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
      ON CONFLICT(day, slot) DO NOTHING`,
   ).bind(day, slot, scheduledNow, scheduledNow).run();
 
+  const schedule = await env.DB.prepare(
+    "SELECT status FROM scheduled_slots WHERE day = ? AND slot = ?",
+  ).bind(day, slot).first<{ status: string }>();
+  if (schedule?.status === "published") {
+    return { day, status: "already_published" };
+  }
+
   // Video generation is independent of social publishing. Existing video rows
   // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
