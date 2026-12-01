@@ -31,12 +31,10 @@
     "GRACE_MINUTES": "45",
     "ENABLE_SCHEDULED_PUBLISHING": "false"
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": [
-        "DispatchGuard"
-      ]
+  "exports": {
+    "DispatchGuard": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
-  ]
+  }
 }
