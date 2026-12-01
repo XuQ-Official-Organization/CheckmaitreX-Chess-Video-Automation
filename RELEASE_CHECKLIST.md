@@ -1,95 +1,87 @@
 # Production Release Checklist
 
-This checklist is the source of truth for release readiness. A task is marked **Verified** only when there is current evidence. A passing CI check does not count as a deployed or live integration test.
+This is the current source of truth for release readiness. Mark an item complete only when current evidence supports it. CI success is not proof of a live production integration.
 
-## Scope
+## Product scope
 
-- Required publishing destinations: Facebook Page and YouTube channel.
-- TikTok: intentionally paused until creator settings and per-post consent are implemented.
-- Instagram, Threads, and X: not in this project's scope.
-- Video files are rendered on GitHub Actions runners; this project does not depend on R2.
+- Facebook Page and YouTube are the required publishing destinations.
+- TikTok remains paused.
+- Instagram, Threads, and X are out of scope.
+- Video files are rendered on GitHub Actions; no R2 dependency is required.
+- The seven-day editorial programme is fixed and must remain unchanged.
 
-## Application implementation
+## Implementation and CI
 
-| Area | Item | Status | Evidence / remaining work |
-|---|---|---|---|
-| User interface | Worker review page | Implemented; live verification pending | `/review` route exists; verify after staging deployment. |
-| User interface | Social connection page | Implemented; live verification pending | `/connect` route exists; Facebook OAuth reconnect requires the missing `META_APP_ID` Worker secret. |
-| Backend | Worker API and job lifecycle | Implemented in source; production deployment pending | PR #21 merged; active production Worker is still on an older version. |
-| Backend | Schedule date preservation | Implemented in source; CI verification pending | Original Manila day and slot are passed through the primary workflow and backup dispatch. |
-| Backend | Schedule ledger and bounded recovery | Implemented in source; D1 migration/deployment pending | Additive migration `0003_scheduled_slots.sql`; recovery attempts are bounded. |
-| AI | Workers AI story generation | Implemented; production output quality not live-verified | Four attempts, targeted validation feedback, legal SAN validation, no fallback accepted as valid output. |
-| Rendering | Landscape and vertical variants | Implemented; final full-duration CI pending | CI checks dimensions, frame rate, audio, duration, and segment count. |
-| Publishing | Facebook Page upload | Implemented; live publish test pending | Existing Facebook account row present in production D1. |
-| Publishing | YouTube upload | Implemented; live publish test pending | Existing YouTube account row and refresh token present; token refresh not yet verified. |
-| Publishing | Duplicate avoidance and post ledger | Implemented in source; production migration pending | Existing post ledger has unique video/platform index; reconciliation requires live test. |
-| Backup | Cloudflare backup scheduler | Existing Worker deployed; updated source pending | Cron and Durable Object exist; PR updates date-preserving dispatch logic. |
-
-## Database and Cloudflare
-
-| Item | Status | Evidence / remaining work |
+| Area | Current status | Evidence / remaining work |
 |---|---|---|
-| Production D1 core tables | Verified read-only | Existing videos, render jobs, social accounts, OAuth states, and posts tables. |
-| Production `scheduled_slots` | Missing | Apply migration `0003_scheduled_slots.sql` after explicit production approval. |
-| Production render-job uniqueness | Migration required | Current read-only duplicate audit found no duplicate day/slot pairs; migration `0004_schema_parity.sql` adds the unique index. |
-| Production post uniqueness | Verified read-only | Unique `(video_id, platform)` index exists; duplicate audit returned none. |
-| Staging D1 core tables | Migration applied | Additive migrations 0003 and 0004 completed successfully in staging run `46641134274`; verify the resulting schema during staging smoke tests. |
-| Staging schema parity | Applied; smoke verification pending | Migrations `0003` and `0004` completed successfully in staging run `46641134274`; migration parity tests passed. |
-| Staging Worker | Deployed; health verification blocked | Version `5e2373c5-a081-4312-a451-a822c07c930c` deployed to the staging URL with staging D1 and `AUTO_APPROVE=false`; immediate `/health` request returned 404. Workflow now retries for edge propagation. |
-| Production Worker | Not updated | Active deployment predates merged PR #21. |
-| Backup scheduler Worker | Not updated | Current deployed version predates the source fixes in this PR. |
-| Worker secrets | Partially verified by binding names only | Review token, encryption key, Google credentials and Meta app secret bindings exist. `META_APP_ID` is missing. Secret values were not read. |
-| Account records | Verified read-only metadata only | Facebook and YouTube rows exist. No token was decrypted or refreshed during this audit. |
+| Seven-day editorial programme | Preserved | Monday Chess Chronicles; Tuesday Chess Psychology; Wednesday Chess Legends; Thursday Chess Mysteries; Friday Chess Universe; Saturday Chess Chronicles: Special Edition; Sunday Chess Spotlight. |
+| Four Manila schedule slots | Primary schedule merged; Worker/backup alignment in PR #27 | 06:00, 12:00, 18:00, 00:00. PR #27 adds Worker API, recovery, and backup scheduler support. |
+| Resolver workflow import | PR #26 open | Fixes the Python import path that caused the last scheduled render workflow to fail before resolving a slot. |
+| AI story generation | Implemented in source; live production call not verified | Workers AI generation uses bounded retries, targeted validation feedback, legal SAN validation, and rejects fallback content. |
+| Chess move validation | CI verified | Generated SAN line is replayed and validated before a render job is accepted. |
+| Video renderer | Full-duration CI verification pending for the current PR heads | Verify landscape and vertical variants, duration, frame rate, dimensions, audio, and segment count. |
+| Facebook publishing | Code implemented; live verification pending | Production account row exists; Facebook app ID binding is missing from the deployed Worker. |
+| YouTube publishing | Code implemented; live verification blocked | Production account row exists, but stored token expiry is 2026-11-30 and requires reauthentication/refresh. |
+| Duplicate prevention | Partially verified | Production posts unique index exists; production render-job date/slot unique index is still missing. |
+| Recovery | Code implemented; CI verification in progress/passed by run | Worker and backup scheduler must both support slots 0–3 before deployment. |
 
-## Security and operational checks
+## Current PR and CI evidence
 
-- [x] No secret values written to source, logs, or PR descriptions.
-- [x] No production database writes or production deployments performed. Staging D1 migrations 0003/0004 were applied by the owner-approved staging workflow.
-- [x] No production Worker deployment performed. The owner-approved staging Worker deployment completed.
-- [x] No scheduled publishing activation performed.
-- [x] Production deployment workflow requires a typed approval phrase and both migration/deployment confirmations.
-- [x] Staging deployment workflow is manual and targets staging D1 only.
-- [ ] Configure the missing `META_APP_ID` Worker secret before Facebook OAuth reconnection is required.
-- [ ] Verify OAuth flows in staging without using production tokens.
-- [ ] Verify encrypted token refresh and credential failure handling in staging.
-- [ ] Verify the new browser-session/API-token boundary tests in CI and exercise the clean-URL redirect in staging; OAuth callback state still needs staging verification.
-- [ ] Confirm GitHub `ENABLE_SCHEDULED_PUBLISHING` remains unset/false until final production activation approval.
+- [x] PR #25 merged to `main`; it adds the fourth slot assignment and updates the primary Manila schedule resolver. The seven editorial themes were not changed.
+- [ ] PR #26: scheduled render workflow import-path fix. Do not merge until its required checks pass and the owner approves.
+- [ ] PR #27: Worker API/recovery and Cloudflare backup scheduler four-slot alignment. Do not merge until its required checks pass and the owner approves.
+- [x] On PR #27 head `6bc3569b96447a28414e88e2d3a09d61cad8800a`, Worker/content checks, recovery architecture checks, and backup scheduler typecheck/tests passed.
+- [ ] Full-duration renderer verification must finish successfully on the final PR head.
+- [ ] Recheck the final PR heads after any additional commits.
 
-## CI and test evidence
+## Read-only production audit
 
-- [x] Schedule recovery architecture checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`.
-- [x] Full video architecture checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`, including staging Wrangler dry-run.
-- [x] Backup scheduler typecheck, date tests, and Wrangler bundle checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`.
-- [x] Full-duration storytelling/render pipeline check passed in run `46639755831`, including animated rendering and output verification. Re-run after any subsequent renderer changes.
-- [x] PR #22 is merged to `main`; post-merge typecheck, migration parity, scheduler checks, and full-duration renderer verification passed in the recorded runs.
-- [x] Staging and gated production deployment workflows are present on `main`.
+No production writes, migrations, secret changes, deployments, or publishing activation were performed during this audit.
 
-## Staging release gates
+| Resource | Verified state | Remaining work |
+|---|---|---|
+| Production Worker `chess-video-automation` | Exists; deployed version predates the four-slot Worker changes. | Deploy updated source only after explicit production approval and migrations. |
+| Worker AI binding | Present. | Verify a real Workers AI generation call after the approved Worker update. |
+| Worker secrets/bindings | `REVIEW_TOKEN`, `TOKEN_ENCRYPTION_KEY`, `META_APP_SECRET`, Google OAuth credentials, and other expected bindings are present by name. Secret values were not read. | `META_APP_ID` is missing; add it only through the approved secret-management process. |
+| Production D1 core tables | `videos`, `render_jobs`, `social_accounts`, `oauth_states`, and `posts` exist. | Apply reviewed additive migrations after explicit approval. |
+| Production D1 schedule ledger | `scheduled_slots` is missing. | Migration `0003_scheduled_slots.sql` is required. |
+| Production D1 render-job uniqueness | No duplicate `render_jobs(day, slot)` pairs were found in a read-only audit; the unique index is missing. | Migration `0004_schema_parity.sql` adds `idx_render_jobs_day_slot`. |
+| Production D1 video uniqueness | Unique `videos(day, slot)` index exists. | No change required. |
+| Production D1 post uniqueness | Unique `posts(video_id, platform)` index exists. | No change required. |
+| Facebook account | Account row exists; expiry is not recorded. | Verify OAuth and publishing after `META_APP_ID` is configured. |
+| YouTube account | Account row exists; recorded expiry is 2026-11-30. | Reauthenticate or refresh the token through the approved OAuth flow. |
+| Backup scheduler Worker | Existing Worker and Durable Object binding are present; deployed version predates current four-slot source. | Deploy updated source only after separate explicit approval. |
+| Scheduled publishing | Cloudflare backup scheduler source configuration is `false`; the code fails closed if the gate is absent. | Keep disabled until the owner separately approves activation. |
 
-- [x] Owner approved the staging deployment workflow.
-- [x] Staging migrations 0003 and 0004 applied successfully in run `46641134274`.
-- [x] Staging Worker deployed successfully in run `46641134274`; health check still needs successful verification.
-- [ ] Verify `/health` after the propagation-retry workflow passes, then test schedule registration, job creation, generation failure recording, render completion, and recovery claims.
-- [ ] Verify review/connect pages and OAuth callback state handling.
-- [ ] Test Facebook and YouTube integrations with approved staging test accounts or a safe non-publishing test path.
-- [ ] Run the read-only staging smoke workflow to verify health, authenticated GET APIs, query-token rejection, and secure browser-session redirects.
-- [ ] Verify OAuth callback state handling with separate staging credentials and approved test accounts.
-- [ ] Verify retry/idempotency behavior without publishing duplicate content.
-- [ ] Record staging evidence and resolve all failures before production.
+## Release sequence
 
-## Production release gates
+1. [ ] Finish PR #26 and PR #27 CI, including full-duration video renderer verification.
+2. [ ] Review the final diffs and preserve the original seven-day editorial programme.
+3. [ ] Obtain explicit owner approval before merging each PR.
+4. [ ] Obtain explicit production approval for D1 migrations `0003` and `0004`.
+5. [ ] Deploy the updated production Worker through the gated `Deploy Worker` workflow.
+6. [ ] Verify production health, D1 tables/indexes, schedule registration, job creation, generation, rendering, and completion.
+7. [ ] Configure the missing Facebook `META_APP_ID` through the approved secret-management process.
+8. [ ] Reauthenticate/refresh YouTube and verify Facebook and YouTube publishing with one controlled test.
+9. [ ] Obtain separate approval and deploy the updated backup scheduler Worker.
+10. [ ] Verify backup recovery, idempotency, and duplicate-post reconciliation.
+11. [ ] Complete the security and monitoring review.
+12. [ ] Obtain separate approval to enable `ENABLE_SCHEDULED_PUBLISHING=true`.
+13. [ ] Verify the first scheduled production cycle and record video IDs, platform post IDs/URLs, workflow runs, and deployment IDs.
 
-- [x] PR #22 is merged to `main` (merge commit `1e50eb52b1a28fef2d20fac0f723d177a6624fe1`).
-- [ ] Owner explicitly approves production D1 migrations and Worker deployment using the gated production workflow.
-- [ ] Verify production Worker health and all expected D1 tables/indexes after migration.
-- [ ] Configure/verify `META_APP_ID` without exposing its value in chat or source.
-- [ ] Verify existing Facebook Page credentials and refresh the YouTube token through the approved flow.
-- [ ] Owner separately approves enabling GitHub repository variable `ENABLE_SCHEDULED_PUBLISHING=true`.
-- [ ] Run one controlled production schedule and verify both Facebook and YouTube post IDs/URLs.
-- [ ] Verify recovery, duplicate prevention, and post-publication ledger reconciliation.
-- [ ] Confirm monitoring and failure alerts; retain run links and deployment IDs.
-- [ ] Complete post-deployment verification before declaring production released.
+## Environment policy
 
-## Current release decision
+The repository retains legacy staging configuration and workflow files, but **staging is intentionally not used in the current release path**. Do not deploy, migrate, or modify staging resources. Continue with CI checks and read-only production audits until the owner explicitly approves production changes.
 
-**Not production-ready yet.** PR #22 is merged; full-duration renderer verification passed; staging migrations and Worker deployment completed, but the staging health check returned 404 and needs a retry-verified pass. Remaining blockers include staging OAuth and end-to-end tests, missing production `META_APP_ID`, production YouTube token refresh, production migrations/Worker deployment, backup scheduler deployment, final security/monitoring verification, and separately approved scheduled-publishing activation.
+## Approval boundaries
+
+The following actions remain blocked until separate explicit approval:
+
+- Merging PRs.
+- Applying production D1 migrations.
+- Deploying the production Worker.
+- Changing production Worker settings or secrets.
+- Deploying the production backup scheduler.
+- Enabling scheduled automatic publishing.
+
+**Current release decision: NOT PRODUCTION-READY.** The code changes and CI checks are progressing, but the production schema, Worker version, Facebook app ID, YouTube token, backup scheduler deployment, live integration tests, and post-deployment verification remain outstanding.
