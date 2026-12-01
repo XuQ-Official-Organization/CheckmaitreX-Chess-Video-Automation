@@ -339,7 +339,7 @@ export default {
 
       if (path === "/connect" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
-        return renderConnectPage(env, url);
+        return renderConnectPage(env);
       }
 
       const oauthStart = path.match(/^\/oauth\/start\/([a-z]+)$/);
