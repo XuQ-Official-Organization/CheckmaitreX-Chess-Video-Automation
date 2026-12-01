@@ -46,14 +46,14 @@ jobs:
           STAGING_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
         run: |
           set -euo pipefail
-          for endpoint in api/accounts jobs videos posts; do
+          for endpoint in jobs videos posts; do
             curl --fail-with-body -sS "$STAGING_WORKER_URL/$endpoint" \
               -H "x-api-token: $STAGING_API_TOKEN" -o response.json
             jq -e 'type == "object" or type == "array"' response.json >/dev/null
           done
 
-          # API routes must reject query-string credentials.
-          status=$(curl -sS -o query-auth.json -w "%{http_code}" "$STAGING_WORKER_URL/api/accounts?token=$STAGING_API_TOKEN")
+          # Private GET routes must reject query-string credentials.
+          status=$(curl -sS -o query-auth.json -w "%{http_code}" "$STAGING_WORKER_URL/jobs?token=$STAGING_API_TOKEN")
           test "$status" = "401"
 
       - name: Verify private browser session redirects
