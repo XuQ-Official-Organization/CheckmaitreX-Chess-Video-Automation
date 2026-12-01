@@ -59,20 +59,10 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
   // Video generation is independent of social publishing. Existing video rows
   // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
-    `SELECT v.id, p.status AS facebook_status
-     FROM videos v
-     LEFT JOIN posts p ON p.video_id = v.id AND p.platform = 'facebook'
-     WHERE v.day = ? AND v.slot = ?`,
+    `SELECT id FROM videos WHERE day = ? AND slot = ?`,
   )
     .bind(day, slot)
-    .first<{ id: string; facebook_status: string | null }>();
-
-  if (existingVideo?.facebook_status === "posted") {
-    await env.DB.prepare(
-      "UPDATE scheduled_slots SET status = 'published', job_id = ?, updated_at = ? WHERE day = ? AND slot = ?",
-    ).bind(existingVideo.id, new Date().toISOString(), day, slot).run();
-    return { day, status: "already_published", jobId: existingVideo.id };
-  }
+    .first<{ id: string }>();
 
   const existing = await env.DB.prepare(
     "SELECT id, day, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
