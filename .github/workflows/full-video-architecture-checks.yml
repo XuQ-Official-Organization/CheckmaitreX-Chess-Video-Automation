@@ -26,6 +26,8 @@ jobs:
         run: npm run check:config:staging
       - name: Test AI content generation and slot assignments
         run: npm run test:video-content
+      - name: Test browser session and API token boundaries
+        run: npm run test:auth
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
