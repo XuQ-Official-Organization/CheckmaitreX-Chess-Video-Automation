@@ -11,29 +11,24 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "rend
 
 class RenderTriggerRoutingTests(unittest.TestCase):
     def test_delayed_old_schedule_wakeup_routes_to_current_morning_slot(self):
-        slot, skip = resolve_slot("schedule", "5 10 * * *", "", datetime(2026, 12, 1, 7, 8, tzinfo=MANILA))
-        self.assertEqual(slot, 0)
-        self.assertEqual(skip, "")
+        slot, day, skip = resolve_slot("schedule", "5 10 * * *", "", datetime(2026, 12, 1, 7, 8, tzinfo=MANILA))
+        self.assertEqual((slot, day, skip), (0, "2026-12-01", ""))
 
     def test_on_time_evening_wakeup_routes_to_evening_slot(self):
-        slot, skip = resolve_slot("schedule", "5 22 * * *", "", datetime(2026, 12, 1, 18, 5, tzinfo=MANILA))
-        self.assertEqual(slot, 2)
-        self.assertEqual(skip, "")
+        slot, day, skip = resolve_slot("schedule", "5 22 * * *", "", datetime(2026, 12, 1, 18, 5, tzinfo=MANILA))
+        self.assertEqual((slot, day, skip), (2, "2026-12-01", ""))
 
     def test_midnight_wakeup_routes_to_midnight_slot(self):
-        slot, skip = resolve_slot("schedule", "5 4 * * *", "", datetime(2026, 12, 2, 0, 10, tzinfo=MANILA))
-        self.assertEqual(slot, 3)
-        self.assertEqual(skip, "")
+        slot, day, skip = resolve_slot("schedule", "5 4 * * *", "", datetime(2026, 12, 2, 0, 10, tzinfo=MANILA))
+        self.assertEqual((slot, day, skip), (3, "2026-12-02", ""))
 
     def test_trigger_outside_recovery_window_is_skipped(self):
-        slot, skip = resolve_slot("schedule", "5 22 * * *", "", datetime(2026, 12, 1, 10, 0, tzinfo=MANILA))
-        self.assertIsNone(slot)
-        self.assertEqual(skip, "stale_schedule")
+        slot, day, skip = resolve_slot("schedule", "5 22 * * *", "", datetime(2026, 12, 1, 10, 0, tzinfo=MANILA))
+        self.assertEqual((slot, day, skip), (None, "", "stale_schedule"))
 
-    def test_manual_dispatch_keeps_selected_slot(self):
-        slot, skip = resolve_slot("workflow_dispatch", "", "2", datetime(2026, 12, 1, 7, 8, tzinfo=MANILA))
-        self.assertEqual(slot, 2)
-        self.assertEqual(skip, "")
+    def test_manual_dispatch_keeps_selected_slot_and_original_day(self):
+        slot, day, skip = resolve_slot("workflow_dispatch", "", "2", datetime(2026, 12, 1, 7, 8, tzinfo=MANILA))
+        self.assertEqual((slot, day, skip), (2, "2026-12-01", ""))
 
     def test_unknown_cron_fails_closed(self):
         with self.assertRaises(ValueError):
@@ -49,8 +44,8 @@ class RenderWorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.slot != ''", self.workflow)
         self.assertIn("SLOT: ${{ needs.resolve.outputs.slot }}", self.workflow)
 
-    def test_concurrency_is_keyed_by_resolved_slot(self):
-        self.assertIn("group: render-slot-${{ needs.resolve.outputs.slot }}", self.workflow)
+    def test_concurrency_is_keyed_by_original_day_and_slot(self):
+        self.assertIn("group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}", self.workflow)
 
     def test_all_four_existing_cron_expressions_are_preserved(self):
         for cron in ('"5 22 * * *"', '"5 4 * * *"', '"5 10 * * *"', '"5 16 * * *"'):
