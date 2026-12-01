@@ -49,6 +49,13 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
     throw new Error("scheduled day must be a valid YYYY-MM-DD date");
   }
 
+  const scheduledNow = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+     VALUES (?, ?, 'queued', 0, ?, ?)
+     ON CONFLICT(day, slot) DO NOTHING`,
+  ).bind(day, slot, scheduledNow, scheduledNow).run();
+
   // Video generation is independent of social publishing. Existing video rows
   // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
@@ -61,6 +68,9 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
     .first<{ id: string; facebook_status: string | null }>();
 
   if (existingVideo?.facebook_status === "posted") {
+    await env.DB.prepare(
+      "UPDATE scheduled_slots SET status = 'published', job_id = ?, updated_at = ? WHERE day = ? AND slot = ?",
+    ).bind(existingVideo.id, new Date().toISOString(), day, slot).run();
     return { day, status: "already_published", jobId: existingVideo.id };
   }
 
@@ -98,11 +108,14 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
       throw new Error("Refusing to render a legacy fallback or incomplete video payload.");
     }
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
-    )
-      .bind(now, existing.id)
-      .run();
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
+      ).bind(now, existing.id),
+      env.DB.prepare(
+        "UPDATE scheduled_slots SET status = 'rendering', job_id = ?, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+      ).bind(existing.id, now, day, slot),
+    ]);
 
     return { day: existing.day, status: "ready", jobId: existing.id, payload };
   }
@@ -114,12 +127,25 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
     .all<{ title: string }>();
   const recentTitles = (recent.results ?? []).map((row) => row.title);
 
-  const content = await generateContent(env, {
-    angle,
-    seed,
-    recentTitles,
-    targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
-  });
+  await env.DB.prepare(
+    "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + 1, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+  ).bind(new Date().toISOString(), day, slot).run();
+
+  let content;
+  try {
+    content = await generateContent(env, {
+      angle,
+      seed,
+      recentTitles,
+      targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await env.DB.prepare(
+      "UPDATE scheduled_slots SET status = 'failed', last_error = ?, updated_at = ? WHERE day = ? AND slot = ?",
+    ).bind(message.slice(0, 2000), new Date().toISOString(), day, slot).run();
+    throw error;
+  }
 
   const jobId = crypto.randomUUID();
   const segments: RenderSegment[] = content.segments;
@@ -164,6 +190,10 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
       now,
     )
     .run();
+
+  await env.DB.prepare(
+    "UPDATE scheduled_slots SET status = 'rendering', job_id = ?, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+  ).bind(jobId, now, day, slot).run();
 
   return { day, status: "ready", jobId, payload };
 }
@@ -235,6 +265,9 @@ export async function completeJob(
     env.DB.prepare(
       "UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
     ).bind(now, jobId),
+    env.DB.prepare(
+      "UPDATE scheduled_slots SET status = 'completed', last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+    ).bind(now, String(job.day), Number(job.slot)),
   ]);
   if (committed[1]?.meta?.changes !== 1) {
     throw new Error("Render job changed state before completion could be committed.");
@@ -244,7 +277,14 @@ export async function completeJob(
 }
 
 export async function failJob(env: Env, jobId: string, error: string): Promise<void> {
-  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
-    .bind(error.slice(0, 2000), new Date().toISOString(), jobId)
-    .run();
+  const now = new Date().toISOString();
+  const message = error.slice(0, 2000);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+      .bind(message, now, jobId),
+    env.DB.prepare(
+      `UPDATE scheduled_slots SET status = 'failed', last_error = ?, updated_at = ?
+       WHERE (day, slot) = (SELECT day, slot FROM render_jobs WHERE id = ?)`,
+    ).bind(message, now, jobId),
+  ]);
 }
