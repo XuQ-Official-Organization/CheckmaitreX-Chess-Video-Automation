@@ -71,6 +71,8 @@ jobs:
             grep -qi "HttpOnly" "$page.headers"
             grep -qi "Secure" "$page.headers"
             grep -qi "SameSite=Strict" "$page.headers"
+            grep -qi "Cache-Control: no-store" "$page.headers"
+            grep -qi "Referrer-Policy: no-referrer" "$page.headers"
             status=$(curl -sS -o "$page.html" -w "%{http_code}" \
               -b "$page.cookies" "$STAGING_WORKER_URL/$page")
             test "$status" = "200"
