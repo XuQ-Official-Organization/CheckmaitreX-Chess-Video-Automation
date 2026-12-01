@@ -1,0 +1,49 @@
+name: Recover failed scheduled videos
+
+on:
+  workflow_run:
+    workflows:
+      - Render chess videos
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  recover:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Claim bounded failed schedule retries
+        id: claim
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/recovery/claim" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            -d '{}' -o recovery.json
+          jq -e '.slots | type == "array"' recovery.json >/dev/null
+          echo "count=$(jq '.slots | length' recovery.json)" >> "$GITHUB_OUTPUT"
+          cat recovery.json
+
+      - name: Dispatch recovered slots with their original Manila dates
+        if: steps.claim.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r item; do
+            SLOT=$(jq -r '.slot' <<< "$item")
+            DAY=$(jq -r '.day' <<< "$item")
+            echo "Dispatching recovery for $DAY slot $SLOT"
+            gh workflow run render.yml --repo "$GH_REPO" --ref main \
+              -f slot="$SLOT" -f day="$DAY"
+          done < <(jq -c '.slots[]' recovery.json)
