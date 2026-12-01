@@ -112,7 +112,7 @@ export default {
         const staleQueued = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
         const claimed = await env.DB.prepare(
           `UPDATE scheduled_slots
-           SET status = 'queued', attempts = attempts + 1, updated_at = ?
+           SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
              WHERE attempts < 4 AND (
@@ -124,7 +124,7 @@ export default {
              LIMIT 4
            )
            RETURNING day, slot, job_id, attempts`,
-        ).bind(nowIso, staleGenerating, staleQueued).all<{
+        ).bind(nowIso, staleGenerating).all<{
           day: string; slot: number; job_id: string | null; attempts: number;
         }>();
         return json({ slots: claimed.results ?? [] });
