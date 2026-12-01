@@ -91,8 +91,7 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   const authorize = new URL(platform.authorizeUrl);
   const params = authorize.searchParams;
 
-  if (platform.id === "tiktok") params.set("client_key", clientId);
-  else params.set("client_id", clientId);
+  params.set("client_id", clientId);
 
   params.set("redirect_uri", redirectUri(env, platform));
   params.set("response_type", "code");
