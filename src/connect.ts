@@ -51,19 +51,26 @@ export async function renderConnectPage(
 
   const cards = PLATFORMS.map((platform) => {
     const account = connected.get(platform.id);
-    const status = account
-      ? `<span class="badge on">connected</span>`
-      : `<span class="badge off">not connected</span>`;
+    const isPaused = platform.id === "tiktok";
+    const status = isPaused
+      ? `<span class="badge off">paused</span>`
+      : account
+        ? `<span class="badge on">connected</span>`
+        : `<span class="badge off">not connected</span>`;
 
-    const detail = account
-      ? `<div class="meta">${esc(account.account_name ?? platform.id)} · since ${esc(account.connected_at.slice(0, 10))}${
-          account.expires_at ? ` · expires ${esc(account.expires_at.slice(0, 10))}` : ""
-        }</div>`
-      : `<div class="meta">${esc(platform.notes)}</div>`;
+    const detail = isPaused
+      ? `<div class="meta">TikTok publishing is paused. Direct Post remains disabled until the required creator-consent flow is implemented.</div>`
+      : account
+        ? `<div class="meta">${esc(account.account_name ?? platform.id)} · since ${esc(account.connected_at.slice(0, 10))}${
+            account.expires_at ? ` · expires ${esc(account.expires_at.slice(0, 10))}` : ""
+          }</div>`
+        : `<div class="meta">${esc(platform.notes)}</div>`;
 
-    const action = account
-      ? `<a class="btn ghost" href="/oauth/start/${esc(platform.id)}${esc(query)}">Reconnect</a>`
-      : `<a class="btn" href="/oauth/start/${esc(platform.id)}${esc(query)}">Connect</a>`;
+    const action = isPaused
+      ? `<span class="meta">Publishing paused — no connection action available.</span>`
+      : account
+        ? `<a class="btn ghost" href="/oauth/start/${esc(platform.id)}${esc(query)}">Reconnect</a>`
+        : `<a class="btn" href="/oauth/start/${esc(platform.id)}${esc(query)}">Connect</a>`;
 
     return `<article>
   <h2>${esc(platform.label)} ${status}</h2>
