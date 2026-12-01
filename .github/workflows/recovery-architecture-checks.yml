@@ -44,6 +44,11 @@ jobs:
           import sqlite3
 
           sql = Path("migrations/0003_scheduled_slots.sql").read_text()
+          local_schema = Path("schema.sql").read_text()
+          if "CREATE TABLE IF NOT EXISTS scheduled_slots" not in local_schema:
+              raise SystemExit("Local schema reset is missing the scheduled_slots table.")
+          if "DROP TABLE IF EXISTS scheduled_slots;" not in local_schema:
+              raise SystemExit("Local schema reset must clear scheduled_slots before recreating it.")
           required = [
               "CREATE TABLE IF NOT EXISTS scheduled_slots",
               "PRIMARY KEY (day, slot)",
