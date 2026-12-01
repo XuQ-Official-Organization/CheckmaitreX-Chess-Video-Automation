@@ -68,7 +68,7 @@ export async function renderConnectPage(
       ? `<span class="meta">Publishing paused — no connection action available.</span>`
       : account
         ? `<a class="btn ghost" href="/oauth/start/${esc(platform.id)}">Reconnect</a>`
-        : `<a class="btn" href="/oauth/start/${esc(platform.id)}${esc(query)}">Connect</a>`;
+        : `<a class="btn" href="/oauth/start/${esc(platform.id)}">Connect</a>`;
 
     return `<article>
   <h2>${esc(platform.label)} ${status}</h2>
