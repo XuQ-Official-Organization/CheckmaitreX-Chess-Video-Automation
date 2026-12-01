@@ -65,6 +65,16 @@ Repository variable:
 
 Never commit secret values or paste them into issues, PRs, or logs. Use a high-entropy random `TOKEN_ENCRYPTION_KEY`; changing it later makes existing encrypted social tokens unreadable unless accounts are reconnected.
 
+## Staging environment
+
+`wrangler.jsonc` defines a separate `staging` environment named `chess-video-automation-staging` and binds it to the staging D1 database. It sets `AUTO_APPROVE=false` and uses a separate public Worker URL. It does not inherit production D1.
+
+The staging Worker is not deployed by pull-request CI and has no production OAuth credentials copied into it. After PR merge, the manually triggered `Deploy and verify staging Worker` workflow applies only the additive staging migrations, deploys the staging Worker, and checks its public health endpoint. Running that workflow is a staging write and requires explicit owner approval. Before authenticated staging tests, configure distinct `REVIEW_TOKEN` and `TOKEN_ENCRYPTION_KEY` secrets; add Facebook/Google OAuth credentials only if an approved staging OAuth test requires them. No staging resources are changed by this repository configuration alone.
+
+## Private browser access
+
+Private API calls use the `x-api-token` header (or a Bearer header); API query-string tokens are not accepted. The `/connect?token=...` and `/review?token=...` entry URLs accept the token once, immediately redirect to a clean URL, and establish a one-hour `HttpOnly; Secure; SameSite=Strict` browser session cookie. Links within the private pages no longer carry the token. The OAuth callback continues to validate its one-time state record.
+
 ## Database safety
 
 - `schema.sql` contains destructive table drops and is for **local initialization only**.
@@ -84,6 +94,10 @@ The CI workflows cover:
 - Additive migration structure and recovery workflow wiring.
 
 Passing CI does not replace staging verification. Recovery concurrency, real OAuth refresh, Facebook/YouTube uploads, and post-publication reconciliation must be tested in staging before production release.
+
+The manual `Deploy backup scheduler Worker` workflow separately requires the phrase `APPROVE BACKUP SCHEDULER DEPLOYMENT` before updating the existing Cron/Durable Object monitor. It preserves the existing `GITHUB_TOKEN` secret and is not run automatically.
+
+The manual `Deploy Worker` workflow now requires the exact confirmation phrase `APPROVE PRODUCTION RELEASE` and both production migration/deployment checkboxes. It applies the additive production migrations before deploying the Worker, then checks the health endpoint. It does not change secrets or enable `ENABLE_SCHEDULED_PUBLISHING`; scheduled publishing activation remains a separate approval.
 
 ## Release gates
 

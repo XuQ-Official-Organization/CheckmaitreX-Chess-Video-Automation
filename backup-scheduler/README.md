@@ -43,10 +43,10 @@ GitHub Actions first so an accepted dispatch is not repeated.
 
 | Manila time | Slot | Content |
 | --- | ---: | --- |
-| 06:05 | 0 | History |
-| 12:05 | 1 | Legends / Folklore |
-| 18:05 | 2 | Player Biography |
-| 00:05 | 3 | Fiction |
+| 06:05 | 0 | Opening Feature |
+| 12:05 | 1 | Human Decision |
+| 18:05 | 2 | Board Turning Point |
+| 00:05 | 3 | Cinematic Aftermath |
 
 ## Safety
 

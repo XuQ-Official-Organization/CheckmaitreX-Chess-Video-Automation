@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS scheduled_slots;
 DROP TABLE IF EXISTS videos;
 DROP TABLE IF EXISTS social_accounts;
 DROP TABLE IF EXISTS oauth_states;
@@ -46,6 +47,7 @@ CREATE TABLE render_jobs (
 );
 
 CREATE INDEX idx_render_jobs_status ON render_jobs (status, created_at DESC);
+CREATE UNIQUE INDEX idx_render_jobs_day_slot ON render_jobs (day, slot);
 
 CREATE TABLE social_accounts (
   platform      TEXT PRIMARY KEY,
@@ -62,6 +64,7 @@ CREATE TABLE social_accounts (
 CREATE TABLE oauth_states (
   state         TEXT PRIMARY KEY,
   platform      TEXT NOT NULL,
+  code_verifier TEXT,
   created_at    TEXT NOT NULL
 );
 
@@ -80,3 +83,19 @@ CREATE TABLE posts (
 
 CREATE UNIQUE INDEX idx_posts_video_platform ON posts (video_id, platform);
 CREATE INDEX idx_posts_status ON posts (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS scheduled_slots (
+  day TEXT NOT NULL,
+  slot INTEGER NOT NULL CHECK (slot BETWEEN 0 AND 3),
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued', 'dispatching', 'generating', 'rendering', 'completed', 'published', 'failed')),
+  job_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (day, slot)
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_slots_status
+  ON scheduled_slots (status, updated_at);

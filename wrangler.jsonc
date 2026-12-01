@@ -39,5 +39,32 @@
     // true  = post automatically, you monitor afterwards
     // false = every video waits for Approve on /review
     "AUTO_APPROVE": "true"
+  },
+  "env": {
+    "staging": {
+      "name": "chess-video-automation-staging",
+      "workers_dev": true,
+      "compatibility_date": "2026-11-01",
+      "compatibility_flags": ["nodejs_compat"],
+      "observability": { "enabled": true },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "chess-video-db-staging-20261130",
+          "database_id": "a94de033-9b4b-49c3-b652-f22d54edf80b"
+        }
+      ],
+      "ai": { "binding": "AI" },
+      "vars": {
+        "BRAND_NAME": "Daily Chess Lab Staging",
+        "VIDEO_WIDTH": "1920",
+        "VIDEO_HEIGHT": "1080",
+        "FPS": "30",
+        "TARGET_DURATION_SEC": "150",
+        "VERTICAL_SHORT_MAX_SEC": "175",
+        "PUBLIC_BASE_URL": "https://chess-video-automation-staging.chess-video-automation.workers.dev",
+        "AUTO_APPROVE": "false"
+      }
+    }
   }
 }

@@ -58,7 +58,6 @@ function esc(value: unknown): string {
 export async function renderReviewPage(
   env: Env,
   url: URL,
-  token: string | null,
 ): Promise<Response> {
   const requested = url.searchParams.get("status") ?? "all";
   const filter = ["all", "pending", "approved", "rejected"].includes(requested)
@@ -84,7 +83,6 @@ export async function renderReviewPage(
     byVideo.set(post.video_id, list);
   }
 
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
   const warning = env.REVIEW_TOKEN
     ? ""
     : `<div class="warn">REVIEW_TOKEN is not set. Anyone with this URL can see this page.</div>`;

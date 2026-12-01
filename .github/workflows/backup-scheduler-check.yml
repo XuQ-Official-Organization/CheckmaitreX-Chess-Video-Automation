@@ -29,6 +29,9 @@ jobs:
       - name: Type-check isolated backup scheduler
         working-directory: backup-scheduler
         run: npm run typecheck
+      - name: Test backup schedule date preservation
+        working-directory: backup-scheduler
+        run: npm test
       - name: Validate Wrangler configuration and bundle
         working-directory: backup-scheduler
         run: npm run check:config

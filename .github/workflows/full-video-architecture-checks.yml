@@ -22,8 +22,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Typecheck Worker and existing social/OAuth routes
         run: npm run typecheck
+      - name: Validate isolated staging Worker configuration
+        run: npm run check:config:staging
       - name: Test AI content generation and slot assignments
         run: npm run test:video-content
+      - name: Test browser session and API token boundaries
+        run: npm run test:auth
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
