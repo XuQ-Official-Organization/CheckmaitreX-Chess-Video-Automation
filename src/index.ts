@@ -109,16 +109,14 @@ export default {
         const now = new Date();
         const nowIso = now.toISOString();
         const staleGenerating = new Date(now.getTime() - 75 * 60 * 1000).toISOString();
-        const staleQueued = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
         const claimed = await env.DB.prepare(
           `UPDATE scheduled_slots
            SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
              WHERE attempts < 4 AND (
-               status = 'failed'
+               status IN ('failed', 'queued', 'dispatching')
                OR (status IN ('generating', 'rendering') AND updated_at <= ?)
-               OR (status = 'queued' AND updated_at <= ?)
              )
              ORDER BY day ASC, slot ASC
              LIMIT 4
