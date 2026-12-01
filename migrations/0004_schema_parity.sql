@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS posts (
   created_at       TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_posts_video_platform
+CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_video_platform
   ON posts (video_id, platform);
 
 CREATE INDEX IF NOT EXISTS idx_posts_status
