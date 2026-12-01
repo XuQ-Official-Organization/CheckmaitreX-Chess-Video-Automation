@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS scheduled_slots (
   day TEXT NOT NULL,
   slot INTEGER NOT NULL CHECK (slot BETWEEN 0 AND 3),
   status TEXT NOT NULL DEFAULT 'queued'
-    CHECK (status IN ('queued', 'generating', 'rendering', 'completed', 'published', 'failed')),
+    CHECK (status IN ('queued', 'dispatching', 'generating', 'rendering', 'completed', 'published', 'failed')),
   job_id TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
