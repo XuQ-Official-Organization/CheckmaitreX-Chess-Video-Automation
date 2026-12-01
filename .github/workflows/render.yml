@@ -72,6 +72,20 @@ jobs:
         with:
           ref: main
 
+      - name: Register the scheduled slot before setup
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          SLOT: ${{ needs.resolve.outputs.slot }}
+          SCHEDULED_DAY: ${{ needs.resolve.outputs.day }}
+        run: |
+          set -euo pipefail
+          jq -n --arg day "$SCHEDULED_DAY" --argjson slot "$SLOT" '{day: $day, slot: $slot}' > schedule.json
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/schedules/register" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @schedule.json
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
