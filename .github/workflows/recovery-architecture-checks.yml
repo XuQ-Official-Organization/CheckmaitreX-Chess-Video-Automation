@@ -33,6 +33,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_resolve_render_slot.py"
       - name: Validate publishing module syntax
         run: python -m py_compile render/publish.py
+      - name: Verify final platform scope and pause controls
+        run: python -m unittest discover -s tests -p "test_publisher_scope.py"
       - name: Validate migration structure
         run: |
           python - <<'PY'
