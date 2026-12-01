@@ -19,13 +19,40 @@ on:
         required: true
         default: "0"
 
-concurrency:
-  # Normalize cron and manual dispatches to the same slot key so primary and backup runs coordinate.
-  group: render-${{ github.event.inputs.slot || (github.event.schedule == '5 22 * * *' && '0') || (github.event.schedule == '5 4 * * *' && '1') || (github.event.schedule == '5 10 * * *' && '2') || (github.event.schedule == '5 16 * * *' && '3') || 'unknown' }}
-  cancel-in-progress: false
-
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      slot: ${{ steps.slot.outputs.slot }}
+      skip: ${{ steps.slot.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve slot
+        id: slot
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_SLOT: ${{ github.event.inputs.slot }}
+        run: >-
+          python3 scripts/resolve_render_slot.py
+          --event-name "${EVENT_NAME}"
+          --schedule "${EVENT_SCHEDULE}"
+          --manual-slot "${MANUAL_SLOT}"
+
   render:
+    needs: resolve
+    if: needs.resolve.outputs.slot != ''
+    concurrency:
+      # Serialize all runs targeting the same resolved slot, regardless of trigger source.
+      group: render-slot-${{ needs.resolve.outputs.slot }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -46,24 +73,12 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r render/requirements.txt
 
-      - name: Resolve slot
-        id: slot
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_SCHEDULE: ${{ github.event.schedule }}
-          MANUAL_SLOT: ${{ github.event.inputs.slot }}
-        run: >-
-          python3 scripts/resolve_render_slot.py
-          --event-name "${EVENT_NAME}"
-          --schedule "${EVENT_SCHEDULE}"
-          --manual-slot "${MANUAL_SLOT}"
-
       - name: Request a job from the Worker
         id: job
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-          SLOT: ${{ steps.slot.outputs.slot }}
+          SLOT: ${{ needs.resolve.outputs.slot }}
         run: |
           set -euo pipefail
           curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
@@ -160,7 +175,7 @@ jobs:
         if: always() && steps.job.outputs.skip == ''
         uses: actions/upload-artifact@v4
         with:
-          name: chess-video-${{ github.run_id }}-slot-${{ steps.slot.outputs.slot }}
+          name: chess-video-${{ github.run_id }}-slot-${{ needs.resolve.outputs.slot }}
           path: |
             work/landscape.mp4
             work/vertical.mp4
