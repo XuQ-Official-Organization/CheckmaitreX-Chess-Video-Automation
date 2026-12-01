@@ -131,7 +131,7 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
     "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + 1, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
   ).bind(new Date().toISOString(), day, slot).run();
 
-  let content;
+  let content: Awaited<ReturnType<typeof generateContent>>;
   try {
     content = await generateContent(env, {
       angle,
