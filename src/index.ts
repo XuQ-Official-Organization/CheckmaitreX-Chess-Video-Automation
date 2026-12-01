@@ -38,7 +38,7 @@ function unauthorized(): Response {
   return json(
     {
       error: "unauthorized",
-      hint: "pass ?token=<REVIEW_TOKEN> or the x-api-token header",
+      hint: "use the x-api-token header or an authenticated browser session",
     },
     401,
   );
