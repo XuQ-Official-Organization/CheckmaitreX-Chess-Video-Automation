@@ -44,6 +44,9 @@ class RenderWorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.slot != ''", self.workflow)
         self.assertIn("SLOT: ${{ needs.resolve.outputs.slot }}", self.workflow)
 
+    def test_production_render_job_only_runs_from_main(self):
+        self.assertIn("github.ref == 'refs/heads/main'", self.workflow)
+
     def test_concurrency_is_keyed_by_original_day_and_slot(self):
         self.assertIn("group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}", self.workflow)
 
