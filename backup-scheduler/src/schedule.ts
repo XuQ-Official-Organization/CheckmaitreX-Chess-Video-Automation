@@ -80,3 +80,8 @@ export function workflowDispatchInputs(candidate: Pick<SlotCandidate, "slot" | "
     day: candidate.scheduleDate,
   };
 }
+
+/** Fail closed unless the owner explicitly enables scheduled publishing. */
+export function isScheduledPublishingEnabled(value: string | undefined): boolean {
+  return value === "true";
+}
