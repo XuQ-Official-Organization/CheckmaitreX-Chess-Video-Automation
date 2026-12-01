@@ -1,0 +1,55 @@
+name: Verify schedule recovery architecture
+
+on:
+  push:
+    branches:
+      - fix/durable-schedule-and-publish-recovery
+  pull_request:
+    branches:
+      - fix/reliable-ai-content-validation
+
+permissions:
+  contents: read
+
+jobs:
+  recovery-and-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
+      - name: Typecheck Worker
+        run: npm run typecheck
+      - name: Test AI generation and chess validation
+        run: npm run test:video-content
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test Manila schedule resolver and recovery dates
+        run: python -m unittest tests.test_resolve_render_slot
+      - name: Validate publishing module syntax
+        run: python -m py_compile render/publish.py
+      - name: Validate migration structure
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          sql = Path("migrations/0003_scheduled_slots.sql").read_text()
+          required = [
+              "CREATE TABLE IF NOT EXISTS scheduled_slots",
+              "PRIMARY KEY (day, slot)",
+              "'dispatching'",
+              "'generating'",
+              "'rendering'",
+              "'completed'",
+              "'published'",
+              "'failed'",
+          ]
+          missing = [item for item in required if item not in sql]
+          if missing:
+              raise SystemExit(f"Migration is missing required schema items: {missing}")
+          print("Schedule ledger migration structure verified.")
+          PY
