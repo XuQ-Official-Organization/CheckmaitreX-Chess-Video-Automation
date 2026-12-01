@@ -53,16 +53,19 @@ class MigrationParityTests(unittest.TestCase):
         }
         self.assertIn("code_verifier", oauth_columns)
 
-        for table, index in (
-            ("posts", "idx_posts_video_platform"),
-            ("posts", "idx_posts_status"),
-            ("render_jobs", "idx_render_jobs_day_slot"),
+        for table, index, must_be_unique in (
+            ("posts", "idx_posts_video_platform", True),
+            ("posts", "idx_posts_status", False),
+            ("render_jobs", "idx_render_jobs_day_slot", True),
         ):
             indexes = {
                 row[1]: row[2] for row in self.db.execute(f"PRAGMA index_list({table})")
             }
             self.assertIn(index, indexes)
-            self.assertEqual(indexes[index], 1, f"{index} must enforce uniqueness")
+            self.assertEqual(
+                indexes[index], int(must_be_unique),
+                f"{index} uniqueness does not match the intended schema",
+            )
 
         # Reapplying the additive migrations must be harmless.
         for migration in ("0003_scheduled_slots.sql", "0004_schema_parity.sql"):
