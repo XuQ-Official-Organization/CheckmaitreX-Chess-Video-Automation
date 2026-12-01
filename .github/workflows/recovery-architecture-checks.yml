@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Test Manila schedule resolver and recovery dates
-        run: python -m unittest tests.test_resolve_render_slot
+        run: python -m unittest discover -s tests -p "test_resolve_render_slot.py"
       - name: Validate publishing module syntax
         run: python -m py_compile render/publish.py
       - name: Validate migration structure
