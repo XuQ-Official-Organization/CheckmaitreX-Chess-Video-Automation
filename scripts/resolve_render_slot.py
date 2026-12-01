@@ -6,16 +6,16 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 MANILA = ZoneInfo("Asia/Manila")
-SCHEDULES = {0: (6, 5), 1: (12, 5), 2: (18, 5), 3: (0, 5)}
-KNOWN_CRONS = {"5 22 * * *", "5 4 * * *", "5 10 * * *", "5 16 * * *"}
+SCHEDULES = {0: (12, 0), 1: (18, 0), 2: (21, 0)}
+KNOWN_CRONS = {"0 4 * * *", "0 10 * * *", "0 13 * * *"}
 RECOVERY_WINDOW = timedelta(hours=3, minutes=30)
 
 def resolve_slot(event_name: str, schedule: str, manual_slot: str, now: datetime, manual_day: str = "") -> tuple[int | None, str, str]:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     if event_name == "workflow_dispatch":
-        if manual_slot not in {"0", "1", "2", "3"}:
-            raise ValueError("Manual dispatch requires slot 0, 1, 2, or 3")
+        if manual_slot not in {"0", "1", "2"}:
+            raise ValueError("Manual dispatch requires slot 0, 1, or 2")
         selected_day = manual_day or now.astimezone(MANILA).date().isoformat()
         try:
             parsed_day = date.fromisoformat(selected_day)
