@@ -6,7 +6,7 @@ on:
       - fix/durable-schedule-and-publish-recovery
   pull_request:
     branches:
-      - fix/reliable-ai-content-validation
+      - main
 
 permissions:
   contents: read
