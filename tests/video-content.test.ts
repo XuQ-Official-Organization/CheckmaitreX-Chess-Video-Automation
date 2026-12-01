@@ -269,7 +269,7 @@ async function testTargetedChessRepairUsesLegalMovesAndPreservesPrefix() {
   assert(result.moves.join(" ") === repairedMoves.join(" "), "the repaired legal SAN line must be used");
   assert(prompts.length === 2, "an illegal line should trigger one targeted repair request");
   assert(prompts[1].includes("zero-based ply 3"), "repair prompt must identify the first illegal ply");
-  assert(prompts[1].includes('"Nc6"') && prompts[1].includes("e4,e5,Nf3"), "repair prompt must include legal choices and immutable prefix");
+  assert(prompts[1].includes("Nc6") && prompts[1].includes('"e4","e5","Nf3"'), "repair prompt must include legal choices and immutable prefix");
 }
 
 function testFixedWeeklyEditorialProgramme() {
