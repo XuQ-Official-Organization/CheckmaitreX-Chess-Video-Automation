@@ -212,12 +212,44 @@ const RESPONSE_SCHEMA = {
   required: ["title", "subtitle", "startFen", "moves", "cast", "segments"]
 };
 
+function parseStructuredValue(value: unknown): RawPlan | null {
+  if (typeof value === "string") return extractJson(value);
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as RawPlan;
+  if (Array.isArray(value)) {
+    const text = value
+      .filter((part): part is Record<string, unknown> =>
+        Boolean(part) && typeof part === "object" && !Array.isArray(part))
+      .filter((part) => part.type === "text" && typeof part.text === "string")
+      .map((part) => String(part.text))
+      .join("\\n");
+    return text ? extractJson(text) : null;
+  }
+  return null;
+}
+
 function parseModelResponse(value: unknown): RawPlan | null {
   if (typeof value === "string") return extractJson(value);
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const response = (value as Record<string, unknown>).response;
-  if (response && typeof response === "object" && !Array.isArray(response)) return response as RawPlan;
-  if (typeof response === "string") return extractJson(response);
+
+  const result = value as Record<string, unknown>;
+  const response = parseStructuredValue(result.response);
+  if (response) return response;
+
+  // Workers AI has returned both its native { response } shape and an
+  // OpenAI-compatible { choices: [{ message: { content } }] } shape.
+  // Accept both so a valid model response is not discarded and retried.
+  if (Array.isArray(result.choices)) {
+    for (const choice of result.choices) {
+      if (!choice || typeof choice !== "object" || Array.isArray(choice)) continue;
+      const message = (choice as Record<string, unknown>).message;
+      if (!message || typeof message !== "object" || Array.isArray(message)) continue;
+      const record = message as Record<string, unknown>;
+      const parsed = parseStructuredValue(record.parsed);
+      if (parsed) return parsed;
+      const content = parseStructuredValue(record.content);
+      if (content) return content;
+    }
+  }
   return null;
 }
 
