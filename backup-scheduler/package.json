@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "check:config": "wrangler deploy --dry-run"
+    "check:config": "wrangler deploy --dry-run",
+    "test": "npx --yes tsx@4.19.2 --test tests/*.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261129.1",
