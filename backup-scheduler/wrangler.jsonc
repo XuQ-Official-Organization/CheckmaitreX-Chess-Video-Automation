@@ -29,7 +29,8 @@
     "GITHUB_BRANCH": "main",
     "WORKFLOW_FILE": "render.yml",
     "GRACE_MINUTES": "45",
-    "ENABLE_SCHEDULED_PUBLISHING": "false"
+    "ENABLE_SCHEDULED_PUBLISHING": "false",
+    "APPROVE_AUTOMATIC_PUBLISHING": "false"
   },
   "exports": {
     "DispatchGuard": {
