@@ -12,7 +12,8 @@
     "test:oauth-scopes": "rm -rf .test-dist && tsc tests/oauth-scopes.test.ts src/platforms.ts --target ES2022 --module ES2022 --moduleResolution bundler --outDir .test-dist --lib ES2022 && node .test-dist/tests/oauth-scopes.test.js && rm -rf .test-dist",
     "test:video-content": "npx --yes tsx@4.19.2 tests/video-content.test.ts",
     "db:migrate:remote": "wrangler d1 migrations apply chess-video-db --remote",
-    "db:migrate:local": "wrangler d1 migrations apply chess-video-db --local"
+    "db:migrate:local": "wrangler d1 migrations apply chess-video-db --local",
+    "check:config:staging": "wrangler deploy --dry-run --env staging"
   },
   "dependencies": {
     "chess.js": "^1.0.0"
