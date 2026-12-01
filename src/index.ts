@@ -109,20 +109,22 @@ export default {
         const now = new Date();
         const nowIso = now.toISOString();
         const staleGenerating = new Date(now.getTime() - 75 * 60 * 1000).toISOString();
+        const staleDispatching = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
         const claimed = await env.DB.prepare(
           `UPDATE scheduled_slots
            SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
              WHERE attempts < 4 AND (
-               status IN ('failed', 'queued', 'dispatching')
+               status IN ('failed', 'queued')
+               OR (status = 'dispatching' AND updated_at <= ?)
                OR (status IN ('generating', 'rendering') AND updated_at <= ?)
              )
              ORDER BY day ASC, slot ASC
              LIMIT 4
            )
            RETURNING day, slot, job_id, attempts`,
-        ).bind(nowIso, staleGenerating).all<{
+        ).bind(nowIso, staleDispatching, staleGenerating).all<{
           day: string; slot: number; job_id: string | null; attempts: number;
         }>();
         return json({ slots: claimed.results ?? [] });
@@ -239,7 +241,25 @@ export default {
             )
             .run();
         }
-        return json({ ok: true, recorded: body.posts.length });
+        const hasFailedPlatform = body.posts.some((post) => post.status === "failed");
+        const hasConfirmedPost = body.posts.some((post) =>
+          post.status === "posted" || post.status === "already_posted"
+        );
+        const video = await env.DB.prepare("SELECT day, slot FROM videos WHERE id = ?")
+          .bind(body.videoId)
+          .first<{ day: string; slot: number }>();
+        if (video) {
+          const slotStatus = hasFailedPlatform ? "failed" : hasConfirmedPost ? "published" : "completed";
+          const failure = hasFailedPlatform
+            ? body.posts.filter((post) => post.status === "failed")
+                .map((post) => `${post.platform}: ${post.error ?? "publish failed"}`)
+                .join("; ").slice(0, 2000)
+            : null;
+          await env.DB.prepare(
+            "UPDATE scheduled_slots SET status = ?, last_error = ?, updated_at = ? WHERE day = ? AND slot = ?",
+          ).bind(slotStatus, failure, now, video.day, video.slot).run();
+        }
+        return json({ ok: true, recorded: body.posts.length, scheduleStatus: hasFailedPlatform ? "failed" : hasConfirmedPost ? "published" : "completed" });
       }
 
       if (path === "/oauth/debug" && method === "GET") {
