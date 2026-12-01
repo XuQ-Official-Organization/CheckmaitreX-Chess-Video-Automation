@@ -63,6 +63,36 @@ async function testStructuredResponseObject() {
   assert(result.segments[0].fen, "each scene must include a board FEN");
   assert(result.segments[7].fen !== result.segments[0].fen, "board position must progress");
   assert(Boolean(captured?.response_format), "Workers AI JSON schema mode must be requested");
+  const schema = (captured?.response_format as { json_schema?: { properties?: Record<string, { type?: unknown; maxItems?: number }> } })?.json_schema;
+  assert(schema?.properties?.startFen?.type === "null", "generated games must use the standard starting position");
+  assert(schema?.properties?.moves?.maxItems === 24, "the generated SAN line must remain bounded");
+}
+
+async function testLongFormUsesTargetSizedNarration() {
+  let prompt = "";
+  const plan = makePlan(["e4", "e5", "Nf3", "Nc6"]);
+  const original = plan.segments;
+  plan.segments = Array.from({ length: 20 }, (_, index) => ({
+    ...original[index % original.length],
+    moveIndex: Math.round((index / 19) * 4),
+  }));
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        const request = options as { messages: Array<{ role: string; content: string }> };
+        prompt = request.messages.find((message) => message.role === "user")?.content ?? "";
+        return { response: plan };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "long form test",
+    recentTitles: [],
+    targetSeconds: 150,
+  });
+  assert(result.segments.length === 20, "a 150-second story should require 20 narration segments");
+  assert(prompt.includes("at least 20 narration segments"), "the prompt must request enough segments for the target duration");
 }
 
 async function testStringResponseShape() {
@@ -206,6 +236,7 @@ async function main() {
   testFixedWeeklyEditorialProgramme();
   testValidationFeedbackIncludesEveryLegalMove();
   await testStructuredResponseObject();
+  await testLongFormUsesTargetSizedNarration();
   await testStringResponseShape();
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
