@@ -34,7 +34,7 @@ jobs:
       - name: Typecheck Worker
         run: npx tsc --noEmit
 
-      - name: Test validated AI content and four slot assignments
+      - name: Test validated AI content and three slot assignments
         run: npm run test:video-content
 
       - name: Set up Python

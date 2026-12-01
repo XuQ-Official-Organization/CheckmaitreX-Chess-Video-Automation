@@ -26,12 +26,11 @@ Instagram, Threads, and X are not part of this project.
 
 | Slot | Manila time | Story angle |
 |---:|---:|---|
-| 0 | 6:05 AM | Opening Feature |
-| 1 | 12:05 PM | Human Decision |
-| 2 | 6:05 PM | Board Turning Point |
-| 3 | 12:05 AM | Cinematic Aftermath |
+| 0 | 12:00 PM | Opening Feature |
+| 1 | 6:00 PM | Human Decision |
+| 2 | 9:00 PM | Board Turning Point |
 
-The schedule is defined in `.github/workflows/render.yml`. Keep the cron expressions and resolver mapping synchronized.
+The schedule runs three times daily at 12:00 PM, 6:00 PM, and 9:00 PM Manila time. It is defined in `.github/workflows/render.yml`; keep the cron expressions, primary resolver, Worker recovery mapping, and backup scheduler synchronized.
 
 ## Architecture
 
@@ -69,7 +68,7 @@ Never commit secret values or paste them into issues, PRs, or logs. Use a high-e
 
 `wrangler.jsonc` defines a separate `staging` environment named `chess-video-automation-staging` and binds it to the staging D1 database. It sets `AUTO_APPROVE=false` and uses a separate public Worker URL. It does not inherit production D1.
 
-The staging Worker is not deployed by pull-request CI and has no production OAuth credentials copied into it. After PR merge, the manually triggered `Deploy and verify staging Worker` workflow applies only the additive staging migrations, deploys the staging Worker, and checks its public health endpoint. Running that workflow is a staging write and requires explicit owner approval. Before authenticated staging tests, configure distinct `REVIEW_TOKEN` and `TOKEN_ENCRYPTION_KEY` secrets; add Facebook/Google OAuth credentials only if an approved staging OAuth test requires them. No staging resources are changed by this repository configuration alone.
+The staging Worker is not deployed by pull-request CI and has no production OAuth credentials copied into it. After PR merge, the manually triggered `Deploy and verify staging Worker` workflow applies only the additive staging migrations, deploys the staging Worker, and checks its public health endpoint. Running that workflow is a staging write and requires explicit owner approval. Before authenticated staging tests, configure distinct `REVIEW_TOKEN` and `TOKEN_ENCRYPTION_KEY` secrets on the staging Worker; add Facebook/Google OAuth credentials only if an approved staging OAuth test requires them. The read-only `Verify staging Worker smoke tests` workflow also requires staging GitHub environment secrets `STAGING_WORKER_URL` and `STAGING_API_TOKEN`; the API token must match the staging Worker `REVIEW_TOKEN`. Use a separate staging token, never the production token. This smoke test performs GET requests only and does not create jobs, modify D1, connect accounts, or publish content. No staging resources are changed by repository configuration alone.
 
 ## Private browser access
 
@@ -111,3 +110,6 @@ The manual `Deploy Worker` workflow now requires the exact confirmation phrase `
 8. Verify health, scheduled runs, generated videos, platform post IDs/URLs, and recovery behavior after release.
 
 **Production is not considered released until all release gates have evidence.**
+
+
+The backup scheduler's Cloudflare-side `ENABLE_SCHEDULED_PUBLISHING` variable defaults to `false`. It remains inactive until the owner explicitly enables it, independently of the GitHub Actions schedule gate.
