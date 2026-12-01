@@ -142,7 +142,8 @@ export default {
            SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
-             WHERE attempts < 4 AND (
+             WHERE slot BETWEEN 0 AND 2
+               AND attempts < 4 AND (
                status = 'failed'
                OR (status IN ('queued', 'dispatching') AND updated_at <= ?)
                OR (status IN ('generating', 'rendering') AND updated_at <= ?)
