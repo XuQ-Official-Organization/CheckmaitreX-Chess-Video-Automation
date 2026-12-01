@@ -52,9 +52,12 @@ test("backup scheduler resolves the 6 PM slot independently", () => {
   ]);
 });
 
-test("scheduled publishing gate fails closed unless explicitly true", () => {
-  assert.equal(isScheduledPublishingEnabled(undefined), false);
-  assert.equal(isScheduledPublishingEnabled("false"), false);
-  assert.equal(isScheduledPublishingEnabled("TRUE"), false);
-  assert.equal(isScheduledPublishingEnabled("true"), true);
+test("scheduled publishing requires both enablement and explicit owner approval", () => {
+  assert.equal(isScheduledPublishingEnabled(undefined, undefined), false);
+  assert.equal(isScheduledPublishingEnabled("true", undefined), false);
+  assert.equal(isScheduledPublishingEnabled(undefined, "true"), false);
+  assert.equal(isScheduledPublishingEnabled("false", "true"), false);
+  assert.equal(isScheduledPublishingEnabled("true", "false"), false);
+  assert.equal(isScheduledPublishingEnabled("TRUE", "true"), false);
+  assert.equal(isScheduledPublishingEnabled("true", "true"), true);
 });

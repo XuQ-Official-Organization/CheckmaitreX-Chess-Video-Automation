@@ -83,6 +83,9 @@ export function workflowDispatchInputs(candidate: Pick<SlotCandidate, "slot" | "
 }
 
 /** Fail closed unless the owner explicitly enables scheduled publishing. */
-export function isScheduledPublishingEnabled(value: string | undefined): boolean {
-  return value === "true";
+export function isScheduledPublishingEnabled(
+  enabled: string | undefined,
+  approval: string | undefined,
+): boolean {
+  return enabled === "true" && approval === "true";
 }

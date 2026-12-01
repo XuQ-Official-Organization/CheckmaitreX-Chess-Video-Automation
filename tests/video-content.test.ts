@@ -63,6 +63,36 @@ async function testStructuredResponseObject() {
   assert(result.segments[0].fen, "each scene must include a board FEN");
   assert(result.segments[7].fen !== result.segments[0].fen, "board position must progress");
   assert(Boolean(captured?.response_format), "Workers AI JSON schema mode must be requested");
+  const schema = (captured?.response_format as { json_schema?: { properties?: Record<string, { type?: unknown; maxItems?: number }> } })?.json_schema;
+  assert(schema?.properties?.startFen?.type === "null", "generated games must use the standard starting position");
+  assert(schema?.properties?.moves?.maxItems === 24, "the generated SAN line must remain bounded");
+}
+
+async function testLongFormUsesTargetSizedNarration() {
+  let prompt = "";
+  const plan = makePlan(["e4", "e5", "Nf3", "Nc6"]);
+  const original = plan.segments;
+  plan.segments = Array.from({ length: 20 }, (_, index) => ({
+    ...original[index % original.length],
+    moveIndex: Math.round((index / 19) * 4),
+  }));
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        const request = options as { messages: Array<{ role: string; content: string }> };
+        prompt = request.messages.find((message) => message.role === "user")?.content ?? "";
+        return { response: plan };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "long form test",
+    recentTitles: [],
+    targetSeconds: 150,
+  });
+  assert(result.segments.length === 20, "a 150-second story should require 20 narration segments");
+  assert(prompt.includes("at least 20 narration segments"), "the prompt must request enough segments for the target duration");
 }
 
 async function testStringResponseShape() {
@@ -78,6 +108,33 @@ async function testStringResponseShape() {
     targetSeconds: 60,
   });
   assert(result.segments.length === 8, "all eight narration scenes should be retained");
+}
+
+async function testOpenAIChatCompletionResponseShape() {
+  const env = {
+    AI: {
+      run: async () => ({
+        id: "test-response",
+        object: "chat.completion",
+        choices: [{
+          index: 0,
+          message: {
+            role: "assistant",
+            content: JSON.stringify(makePlan(["e4", "e5", "Nf3", "Nc6"])),
+          },
+          finish_reason: "stop",
+        }],
+      }),
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.contentSource === "llm", "OpenAI-compatible Workers AI responses must be parsed as AI content");
+  assert(result.title === "The Quiet Center", "the structured title must be retained");
 }
 
 async function testRejectedResponseFeedsFeedbackIntoRetry() {
@@ -133,6 +190,31 @@ async function testShortNarrationGetsSpecificRepairInstructions() {
   assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
 }
 
+async function testOverlongChessLineFailsClosed() {
+  let calls = 0;
+  const env = {
+    AI: {
+      run: async () => {
+        calls += 1;
+        return { response: makePlan(Array.from({ length: 25 }, () => "e4")) };
+      },
+    },
+  } as unknown as Env;
+  let rejected = false;
+  try {
+    await generateContent(env, {
+      angle: ANGLES[0],
+      seed: "long line test",
+      recentTitles: [],
+      targetSeconds: 60,
+    });
+  } catch (error) {
+    rejected = String(error).includes("no more than 24 plies");
+  }
+  assert(rejected, "lines longer than 24 plies must be rejected");
+  assert(calls === 4, "the bounded retry count must be preserved");
+}
+
 async function testIllegalChessLineFailsClosed() {
   const env = {
     AI: {
@@ -179,9 +261,12 @@ async function main() {
   testFixedWeeklyEditorialProgramme();
   testValidationFeedbackIncludesEveryLegalMove();
   await testStructuredResponseObject();
+  await testLongFormUsesTargetSizedNarration();
   await testStringResponseShape();
+  await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
   await testIllegalChessLineFailsClosed();
+  await testOverlongChessLineFailsClosed();
   console.log("Video content tests passed.");
 }
 
