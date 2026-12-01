@@ -5,6 +5,7 @@ import { renderConnectPage } from "./connect";
 import { beginOAuth, finishOAuth } from "./oauth";
 import { getPublishAccounts } from "./token-refresh";
 import { findPlatform } from "./platforms";
+import { establishBrowserSession, getRequestToken } from "./auth";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -17,14 +18,7 @@ function json(data: unknown, status = 200): Response {
 }
 
 function tokenFrom(request: Request, url: URL): string | null {
-  const header = request.headers.get("x-api-token");
-  if (header) return header.trim();
-
-  const auth = request.headers.get("authorization");
-  if (auth && auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
-
-  const query = url.searchParams.get("token");
-  return query ? query.trim() : null;
+  return getRequestToken(request, url);
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -57,6 +51,14 @@ export default {
     const method = request.method.toUpperCase();
 
     try {
+      if (
+        method === "GET" &&
+        (path === "/connect" || path === "/review") &&
+        url.searchParams.has("token")
+      ) {
+        if (!authorized(request, env, url)) return unauthorized();
+        return establishBrowserSession(url, env.REVIEW_TOKEN!);
+      }
       if (path === "/" && method === "GET") {
         return json({
           service: "chess-video-automation",
@@ -315,7 +317,7 @@ export default {
 
       if (path === "/review" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
-        return renderReviewPage(env, url, tokenFrom(request, url));
+        return renderReviewPage(env, url);
       }
 
       const reviewAction = path.match(/^\/review\/([^/]+)\/(approve|reject)$/);
@@ -337,7 +339,7 @@ export default {
 
       if (path === "/connect" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
-        return renderConnectPage(env, url, tokenFrom(request, url));
+        return renderConnectPage(env, url);
       }
 
       const oauthStart = path.match(/^\/oauth\/start\/([a-z]+)$/);
