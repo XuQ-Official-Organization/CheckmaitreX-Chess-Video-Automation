@@ -261,6 +261,7 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     const wordCount=segments.reduce((total,segment)=>total+segment.text.split(/\s+/).filter(Boolean).length,0);
     // Keep runtime validation aligned with the narration rate requested in the prompt (2.0–2.7 words/sec).
     const minWords=Math.round(targetSeconds*2.0),maxWords=Math.round(targetSeconds*2.7);
+    const targetWords=Math.round(targetSeconds*2.35);
     if(wordCount<minWords||wordCount>maxWords){
       const correction=wordCount<minWords
         ? `add at least ${minWords-wordCount} words (preferably ${Math.max(0,targetWords-wordCount)} words) across the existing scenes; expand the explanation and story, do not add filler`
