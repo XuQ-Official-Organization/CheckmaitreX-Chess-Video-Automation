@@ -124,12 +124,13 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
 
 function buildPrompt(opts:GenerateOptions,feedback=""):string {
   const minWords=Math.round(opts.targetSeconds*2.0),maxWords=Math.round(opts.targetSeconds*2.7);
+  const targetWords=Math.round(opts.targetSeconds*2.35);
   return `You are the writer, storyboard artist and animation director for CHECKMAÎTRÉX MEDIA. Brand identity: Chess Stories. Human Minds. Extraordinary Games.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
 NOVELTY NUDGE: ${opts.seed}
 PREVIOUS VALIDATION FEEDBACK: ${feedback || "(none)"}
-Correct every issue listed in the previous feedback before returning the next plan.
+Treat validation feedback as a required correction, not a suggestion. Preserve already-valid work where possible and correct the specific failure before returning the next plan.
 Do not reuse these published titles:
 ${opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n")||"- (none yet)"}
 
@@ -156,8 +157,9 @@ Rules:
 - segments: 8 to 40; each text has 1-2 spoken sentences.
 - Also return a legal chess game as 4-40 SAN moves, starting from startFen=null (standard chess position) unless a valid FEN is essential to the story.
 - Every segment must have moveIndex from 0 to the number of moves; distribute indices through the game so the board position visibly progresses.
-- The SAN line must be legal, coherent, and replayable. Do not invent illegal moves.
-- Total narration: ${minWords} to ${maxWords} words, approximately ${opts.targetSeconds} seconds.
+- The SAN line must be legal, coherent, and replayable. Build it one ply at a time from the current board position; verify each move before continuing. Do not invent illegal moves or guess SAN notation.
+- Total narration: ${minWords} to ${maxWords} words. Aim close to ${targetWords} words (about 2.35 words/second) for approximately ${opts.targetSeconds} seconds. Do not aim for the minimum.
+- Distribute narration evenly across segments. Each segment should contain two complete, natural spoken sentences with enough detail to explain the story and chess idea; do not use short filler sentences.
 - First segment hooks immediately. No welcome or video introduction.
 - 1-3 actors and 0-3 props per segment. Actor ids must exist in cast.
 - Vary scenes, environments, camera shots, actions and staging according to the story.
@@ -228,7 +230,8 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
   let feedback="";
   for(let attempt=0;attempt<MAX_ATTEMPTS;attempt+=1){
     if(feedback)console.warn(`generate: attempt ${attempt} rejected — ${feedback}`);
-    const temperature=Math.min(0.7+attempt*0.1,1.0);
+    // Lower temperature keeps chess notation and structured narration more consistent across retries.
+    const temperature=Math.min(0.35+attempt*0.1,0.65);
     let raw:RawPlan|null=null;
     try{
       const res=(await env.AI.run(MODEL as never,{
@@ -251,14 +254,19 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     const startFen=typeof raw.startFen==="string"&&raw.startFen.trim()?raw.startFen.trim():null;
     const moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
     const chessValidation=validateLine(startFen,moves);
-    if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}`;continue;}
+    if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}. Correct the first illegal ply using only a legal move from the supplied list, then replay and verify every later move from the corrected position; keep the legal prefix unchanged.`;continue;}
     const cast=normalizeCast(raw.cast);
     const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[]);
     if(!segments){feedback="segments must be 8 to 40 objects with a text field";continue;}
     const wordCount=segments.reduce((total,segment)=>total+segment.text.split(/\s+/).filter(Boolean).length,0);
     // Keep runtime validation aligned with the narration rate requested in the prompt (2.0–2.7 words/sec).
     const minWords=Math.round(targetSeconds*2.0),maxWords=Math.round(targetSeconds*2.7);
-    if(wordCount<minWords||wordCount>maxWords){feedback=`narration word count ${wordCount} is outside the ${minWords}-${maxWords} range`;continue;}
+    if(wordCount<minWords||wordCount>maxWords){
+      const correction=wordCount<minWords
+        ? `add at least ${minWords-wordCount} words (preferably ${Math.max(0,targetWords-wordCount)} words) across the existing scenes; expand the explanation and story, do not add filler`
+        : `remove at least ${wordCount-maxWords} words while preserving the key chess explanation and story`;
+      feedback=`narration word count ${wordCount} is outside the ${minWords}-${maxWords} range; ${correction}`;continue;
+    }
     const invalidSentenceCount=segments.findIndex(segment=>{
       const count=(segment.text.match(/[.!?](?:["')\]]?)(?:\s|$)/g)??[]).length;
       return count<1||count>2;
