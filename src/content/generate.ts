@@ -120,7 +120,7 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
     const moveIndex=Number.isInteger(requestedIndex)?Math.min(positions.length-1,Math.max(0,requestedIndex)):defaultIndex;
     out.push({moveIndex,text,fen:positions[moveIndex]??positions[0],actors:stage.actors,props:stage.props,environment:stage.environment,camera:stage.camera});
   }
-  return out.length<MIN_SEGMENTS?null:out;
+  return out.length<minSegments?null:out;
 }
 
 function buildPrompt(opts:GenerateOptions,feedback=""):string {
@@ -224,7 +224,7 @@ function parseStructuredValue(value: unknown): RawPlan | null {
         Boolean(part) && typeof part === "object" && !Array.isArray(part))
       .filter((part) => part.type === "text" && typeof part.text === "string")
       .map((part) => String(part.text))
-      .join("\\n");
+      .join("\n");
     return text ? extractJson(text) : null;
   }
   return null;
