@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       slot: ${{ steps.slot.outputs.slot }}
+      day: ${{ steps.slot.outputs.day }}
       skip: ${{ steps.slot.outputs.skip }}
     steps:
       # Use the workflow's selected ref so manual dispatches from this branch
@@ -51,7 +52,7 @@ jobs:
     if: needs.resolve.outputs.slot != ''
     concurrency:
       # Serialize all runs targeting the same resolved slot, regardless of trigger source.
-      group: render-slot-${{ needs.resolve.outputs.slot }}
+      group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -79,9 +80,10 @@ jobs:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
           SLOT: ${{ needs.resolve.outputs.slot }}
+          SCHEDULED_DAY: ${{ needs.resolve.outputs.day }}
         run: |
           set -euo pipefail
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT&day=$SCHEDULED_DAY" \
             -H "x-api-token: $API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)
           if [ -z "$STATUS" ]; then
