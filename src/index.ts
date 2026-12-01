@@ -6,6 +6,7 @@ import { beginOAuth, finishOAuth } from "./oauth";
 import { getPublishAccounts } from "./token-refresh";
 import { findPlatform } from "./platforms";
 import { establishBrowserSession, getRequestToken } from "./auth";
+import { DAILY_SCHEDULE_SLOTS, isValidScheduleSlot } from "./schedule";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -66,7 +67,7 @@ export default {
           day: manilaDay(),
           endpoints: [
             "/health",
-            "/api/jobs?slot=0|1|2",
+            "/api/jobs?slot=0|1|2|3",
             "/api/jobs/:id",
             "/api/jobs/:id/complete",
             "/api/jobs/:id/fail",
@@ -94,8 +95,8 @@ export default {
             || !/^\d{4}-\d{2}-\d{2}$/.test(day)
             || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))
             || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day
-            || !Number.isInteger(slot) || Number(slot) < 0 || Number(slot) > 2) {
-          return json({ error: "valid day (YYYY-MM-DD) and slot (0-2) are required" }, 400);
+            || !isValidScheduleSlot(slot)) {
+          return json({ error: "valid day (YYYY-MM-DD) and slot (0-3) are required" }, 400);
         }
         const now = new Date().toISOString();
         await env.DB.prepare(
@@ -117,7 +118,7 @@ export default {
         // Reconcile schedule slots missed entirely by GitHub's cron delivery.
         // Only create slots that are at least 15 minutes old and no more than
         // 24 hours late; the date+slot primary key makes this idempotent.
-        const scheduleTimes = ["12:00", "18:00", "21:00"];
+        const scheduleTimes = DAILY_SCHEDULE_SLOTS.map((entry) => entry.time);
         const today = manilaDay(now);
         const dueSlots = [];
         for (const offset of [0, 1]) {
@@ -142,14 +143,14 @@ export default {
            SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
-             WHERE slot BETWEEN 0 AND 2
+             WHERE slot BETWEEN 0 AND 3
                AND attempts < 4 AND (
                status = 'failed'
                OR (status IN ('queued', 'dispatching') AND updated_at <= ?)
                OR (status IN ('generating', 'rendering') AND updated_at <= ?)
              )
              ORDER BY day ASC, slot ASC
-             LIMIT 3
+             LIMIT 4
            )
            RETURNING day, slot, job_id, attempts`,
         ).bind(nowIso, staleDispatching, staleGenerating).all<{
@@ -161,8 +162,8 @@ export default {
       if (path === "/api/jobs" && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
-        if (!Number.isInteger(slot) || slot < 0 || slot > 2) {
-          return json({ error: "slot must be 0, 1 or 2" }, 400);
+        if (!isValidScheduleSlot(slot)) {
+          return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
         }
         const scheduledDay = url.searchParams.get("day") ?? undefined;
         return json(await startJob(env, slot, scheduledDay));
