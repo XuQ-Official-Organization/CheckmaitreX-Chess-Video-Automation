@@ -59,7 +59,7 @@ jobs:
 
   render:
     needs: resolve
-    if: needs.resolve.outputs.slot != ''
+    if: needs.resolve.outputs.slot != '' && github.ref == 'refs/heads/main'
     concurrency:
       # Serialize all runs targeting the same resolved slot, regardless of trigger source.
       group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}
