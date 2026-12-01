@@ -53,12 +53,17 @@ The schedule is defined in `.github/workflows/render.yml`. Keep the cron express
 
 TikTok credentials are not required while TikTok is paused.
 
-### GitHub Actions secrets
+### GitHub Actions secrets and variables
 
+Secrets:
 - `WORKER_URL` — deployed Worker origin.
 - `API_TOKEN` — must match the Worker `REVIEW_TOKEN`.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` — deployment workflow credentials.
 
-Cloudflare deployment credentials are only needed by the deployment workflow. Never commit secret values or paste them into issues, PRs, or logs.
+Repository variable:
+- `ENABLE_SCHEDULED_PUBLISHING` — keep unset or `false` until the production D1 migration and Worker deployment have been verified. Set it to `true` only after explicit production activation approval. Both the scheduled renderer and recovery dispatcher remain paused until this variable is `true`.
+
+Never commit secret values or paste them into issues, PRs, or logs. Use a high-entropy random `TOKEN_ENCRYPTION_KEY`; changing it later makes existing encrypted social tokens unreadable unless accounts are reconnected.
 
 ## Database safety
 
