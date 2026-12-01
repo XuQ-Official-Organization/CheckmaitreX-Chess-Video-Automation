@@ -7,6 +7,7 @@ from scripts.resolve_render_slot import resolve_slot
 
 MANILA = ZoneInfo("Asia/Manila")
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "render.yml"
+RECOVERY_WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "recover-failed-render.yml"
 
 
 class RenderTriggerRoutingTests(unittest.TestCase):
@@ -44,8 +45,13 @@ class RenderWorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.slot != ''", self.workflow)
         self.assertIn("SLOT: ${{ needs.resolve.outputs.slot }}", self.workflow)
 
-    def test_production_render_job_only_runs_from_main(self):
+    def test_production_render_job_only_runs_from_main_and_after_activation(self):
         self.assertIn("github.ref == 'refs/heads/main'", self.workflow)
+        self.assertIn("vars.ENABLE_SCHEDULED_PUBLISHING == 'true'", self.workflow)
+
+    def test_recovery_dispatch_is_paused_until_activation(self):
+        recovery = RECOVERY_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("vars.ENABLE_SCHEDULED_PUBLISHING == 'true'", recovery)
 
     def test_concurrency_is_keyed_by_original_day_and_slot(self):
         self.assertIn("group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}", self.workflow)
