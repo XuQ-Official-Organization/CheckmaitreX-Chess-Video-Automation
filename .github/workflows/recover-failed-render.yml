@@ -4,7 +4,6 @@ on:
   workflow_run:
     workflows:
       - Render chess videos
-      - Recover failed scheduled videos
     types:
       - completed
     branches:
