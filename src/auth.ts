@@ -51,6 +51,7 @@ export function establishBrowserSession(url: URL, token: string): Response {
       location: cleanUrl.toString(),
       "set-cookie": `${REVIEW_SESSION_COOKIE}=${encodeURIComponent(token)}; Max-Age=3600; Path=/; HttpOnly; Secure; SameSite=Strict`,
       "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
     },
   });
 }
