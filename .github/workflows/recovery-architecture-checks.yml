@@ -30,6 +30,8 @@ jobs:
         run: npm run test:video-content
       - name: Test Worker four-slot schedule validation
         run: npm run test:schedule-slots
+      - name: Test Worker API and recovery slot wiring
+        run: python -m unittest discover -s tests -p "test_worker_schedule_slots.py"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
