@@ -1,4 +1,5 @@
 import { generateContent } from "../src/content/generate.js";
+import { validateLine } from "../src/content/validate.js";
 import { ANGLES, pickAngle } from "../src/content/angles.js";
 import type { Env } from "../src/types.js";
 
@@ -152,6 +153,13 @@ async function testIllegalChessLineFailsClosed() {
   assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
 }
 
+function testValidationFeedbackIncludesEveryLegalMove() {
+  const result = validateLine(null, ["Qh9"]);
+  assert(!result.ok && Boolean(result.error), "an invalid SAN move must be rejected");
+  assert(result.error?.includes("All legal moves here (20):"), "validation must disclose the complete legal move count");
+  assert(result.error?.includes("h4") && result.error.includes("Na3"), "validation must include legal moves beyond the former 14-move truncation");
+}
+
 function testFixedWeeklyEditorialProgramme() {
   const expected = [["2026-11-30","chess-chronicles"],["2026-12-01","chess-psychology"],["2026-12-02","chess-legends"],["2026-12-03","chess-mysteries"],["2026-12-04","chess-universe"],["2026-12-05","chronicles-special"],["2026-12-06","chess-spotlight"]] as const;
   for (const [day, id] of expected) {
@@ -166,6 +174,7 @@ function testFixedWeeklyEditorialProgramme() {
 }
 async function main() {
   testFixedWeeklyEditorialProgramme();
+  testValidationFeedbackIncludesEveryLegalMove();
   await testStructuredResponseObject();
   await testStringResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
