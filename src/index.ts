@@ -237,11 +237,12 @@ export default {
             error?: string | null;
           }>;
         };
-        if (!body.videoId || !Array.isArray(body.posts)) {
+        const posts = body.posts;
+        if (!body.videoId || !Array.isArray(posts)) {
           return json({ error: "videoId and posts[] are required" }, 400);
         }
         const now = new Date().toISOString();
-        for (const post of body.posts) {
+        for (const post of posts) {
           await env.DB.prepare(
             `INSERT INTO posts (id, video_id, platform, status, platform_post_id, post_url, error, attempts, posted_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
@@ -267,7 +268,7 @@ export default {
             .run();
         }
         const requiredPlatforms = ["facebook", "youtube"];
-        const confirmed = new Set(body.posts
+        const confirmed = new Set(posts
           .filter((post) => post.status === "posted" || post.status === "already_posted")
           .map((post) => post.platform));
         const missingOrFailed = requiredPlatforms.filter((platform) => !confirmed.has(platform));
@@ -278,7 +279,7 @@ export default {
           const slotStatus = missingOrFailed.length === 0 ? "published" : "failed";
           const failure = missingOrFailed.length
             ? missingOrFailed.map((platform) => {
-                const result = body.posts.find((post) => post.platform === platform);
+                const result = posts.find((post) => post.platform === platform);
                 return `${platform}: ${result?.error ?? result?.status ?? "no publication confirmation"}`;
               }).join("; ").slice(0, 2000)
             : null;
@@ -288,7 +289,7 @@ export default {
         }
         return json({
           ok: true,
-          recorded: body.posts.length,
+          recorded: posts.length,
           scheduleStatus: missingOrFailed.length === 0 ? "published" : "failed",
           missingOrFailed,
         });
