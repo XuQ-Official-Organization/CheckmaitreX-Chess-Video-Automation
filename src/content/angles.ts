@@ -55,9 +55,10 @@ const SLOT_ASSIGNMENTS = [
   { label: "Opening Feature", direction: "Open with a clear hook and establish the daily theme through one accessible chess story." },
   { label: "Human Decision", direction: "Focus on the decision-making, pressure, psychology, and human choices behind the daily theme. Do not diagnose real people or invent private thoughts." },
   { label: "Board Turning Point", direction: "Explain one decisive chess position, idea, or turning point connected to the daily theme. Keep every move legal and the explanation understandable." },
+  { label: "Midnight Feature", direction: "Close the Manila calendar day with a memorable chess story, reflection, or surprising idea connected to the daily theme." },
 ] as const;
 
-/** day is the YYYY-MM-DD editorial date in Manila time; slot is 0–2. */
+/** day is the YYYY-MM-DD editorial date in Manila time; slot is 0–3. */
 export function pickAngle(day: string, slot = 0): Angle {
   if (day.length !== 10 || day[4] !== "-" || day[7] !== "-" || !Number.isInteger(Number(day.slice(0, 4))) || !Number.isInteger(Number(day.slice(5, 7))) || !Number.isInteger(Number(day.slice(8, 10)))) {
     throw new Error("Editorial day must use YYYY-MM-DD format");
@@ -66,8 +67,8 @@ export function pickAngle(day: string, slot = 0): Angle {
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day) {
     throw new Error("Invalid editorial date");
   }
-  if (!Number.isInteger(slot) || slot < 0 || slot > 2) {
-    throw new Error("Editorial slot must be 0, 1 or 2");
+  if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
+    throw new Error("Editorial slot must be 0, 1, 2 or 3");
   }
   const weekday = date.getUTCDay();
   const base = ANGLES[weekday === 0 ? 6 : weekday - 1];
