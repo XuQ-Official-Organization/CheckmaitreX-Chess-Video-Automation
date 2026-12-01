@@ -110,3 +110,6 @@ The manual `Deploy Worker` workflow now requires the exact confirmation phrase `
 8. Verify health, scheduled runs, generated videos, platform post IDs/URLs, and recovery behavior after release.
 
 **Production is not considered released until all release gates have evidence.**
+
+
+The backup scheduler's Cloudflare-side `ENABLE_SCHEDULED_PUBLISHING` variable defaults to `false`. It remains inactive until the owner explicitly enables it, independently of the GitHub Actions schedule gate.
