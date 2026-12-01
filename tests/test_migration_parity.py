@@ -71,6 +71,23 @@ class MigrationParityTests(unittest.TestCase):
         for migration in ("0003_scheduled_slots.sql", "0004_schema_parity.sql"):
             self.db.executescript((ROOT / "migrations" / migration).read_text(encoding="utf-8"))
 
+    def test_local_schema_matches_additive_migration_contract(self) -> None:
+        db = sqlite3.connect(":memory:")
+        try:
+            db.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
+            for migration in ("0003_scheduled_slots.sql", "0004_schema_parity.sql"):
+                db.executescript((ROOT / "migrations" / migration).read_text(encoding="utf-8"))
+            oauth_columns = {
+                row[1] for row in db.execute("PRAGMA table_info(oauth_states)")
+            }
+            self.assertIn("code_verifier", oauth_columns)
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='scheduled_slots'").fetchone()[0],
+                1,
+            )
+        finally:
+            db.close()
+
     def test_production_baseline_receives_missing_render_job_unique_index(self) -> None:
         db = sqlite3.connect(":memory:")
         try:
