@@ -10,6 +10,20 @@ on:
         options:
           - main
         default: main
+      approval_phrase:
+        description: "Type APPROVE PRODUCTION RELEASE to authorize the production migration and deployment"
+        required: true
+        type: string
+      apply_production_migrations:
+        description: "Apply reviewed additive migrations to production D1"
+        required: true
+        type: boolean
+        default: false
+      deploy_production_worker:
+        description: "Deploy the Worker to production after migrations"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +34,9 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy Worker without changing existing secrets
+    name: Apply production migrations and deploy Worker
+    if: inputs.approval_phrase == 'APPROVE PRODUCTION RELEASE' && inputs.apply_production_migrations == true && inputs.deploy_production_worker == true
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -50,6 +66,15 @@ jobs:
 
       - name: Typecheck
         run: npx tsc --noEmit
+
+      - name: Test additive production migration structure
+        run: python -m unittest discover -s tests -p "test_migration_parity.py"
+
+      - name: Apply additive migrations to production D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 migrations apply chess-video-db --remote --config wrangler.jsonc
 
       - name: Deploy Worker
         env:
