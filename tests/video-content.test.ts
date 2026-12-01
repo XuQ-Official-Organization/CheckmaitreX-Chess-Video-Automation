@@ -240,6 +240,37 @@ function testValidationFeedbackIncludesEveryLegalMove() {
   assert(!result.ok && Boolean(result.error), "an invalid SAN move must be rejected");
   assert(result.error?.includes("All legal moves here (20):"), "validation must disclose the complete legal move count");
   assert(result.error?.includes("h4") && result.error.includes("Na3"), "validation must include legal moves beyond the former 14-move truncation");
+  assert(result.invalidPly === 0, "validation must expose the exact zero-based illegal ply");
+  assert(result.positionFen, "validation must expose the exact position before the illegal move");
+  assert(result.legalMoves?.includes("e4"), "validation must expose structured legal SAN moves");
+  assert(Array.isArray(result.validPrefix) && result.validPrefix.length === 0, "validation must expose the preserved legal prefix");
+}
+
+async function testTargetedChessRepairUsesLegalMovesAndPreservesPrefix() {
+  const prompts: string[] = [];
+  const invalidPlan = makePlan(["e4", "e5", "Nf3", "Qh9"]);
+  const repairedMoves = ["e4", "e5", "Nf3", "Nc6"];
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        const request = options as { messages: Array<{ role: string; content: string }> };
+        prompts.push(request.messages.find((message) => message.role === "user")?.content ?? "");
+        if (prompts.length === 1) return { response: invalidPlan };
+        return { response: { moves: repairedMoves } };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "targeted repair test",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.attempts === 1, "a valid targeted repair should avoid regenerating the whole story");
+  assert(result.moves.join(" ") === repairedMoves.join(" "), "the repaired legal SAN line must be used");
+  assert(prompts.length === 2, "an illegal line should trigger one targeted repair request");
+  assert(prompts[1].includes("zero-based ply 3"), "repair prompt must identify the first illegal ply");
+  assert(prompts[1].includes('"Nc6"') && prompts[1].includes("e4,e5,Nf3"), "repair prompt must include legal choices and immutable prefix");
 }
 
 function testFixedWeeklyEditorialProgramme() {
@@ -260,6 +291,7 @@ function testFixedWeeklyEditorialProgramme() {
 async function main() {
   testFixedWeeklyEditorialProgramme();
   testValidationFeedbackIncludesEveryLegalMove();
+  await testTargetedChessRepairUsesLegalMovesAndPreservesPrefix();
   await testStructuredResponseObject();
   await testLongFormUsesTargetSizedNarration();
   await testStringResponseShape();
