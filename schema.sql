@@ -47,6 +47,7 @@ CREATE TABLE render_jobs (
 );
 
 CREATE INDEX idx_render_jobs_status ON render_jobs (status, created_at DESC);
+CREATE UNIQUE INDEX idx_render_jobs_day_slot ON render_jobs (day, slot);
 
 CREATE TABLE social_accounts (
   platform      TEXT PRIMARY KEY,
