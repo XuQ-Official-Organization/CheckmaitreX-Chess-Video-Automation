@@ -4,6 +4,7 @@ import { validateLine } from "./validate";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_ATTEMPTS = 4;
+const MAX_MOVES = 24;
 const MAX_SEGMENTS = 40;
 const MIN_SEGMENTS = 8;
 const MAX_ACTORS = 3;
@@ -106,8 +107,8 @@ function normalizeStage(raw:unknown,cast:StoryCharacter[]):{actors:StageActor[];
     environment:pick(ENVIRONMENTS,rec.environment,"void"),
     camera:{shot:pick(SHOTS,camera.shot,"wide"),focus:Number.isFinite(focus)?Math.min(.85,Math.max(.15,focus)):.5}};
 }
-function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[]):NarrationSegment[]|null {
-  if(!Array.isArray(input)||input.length<MIN_SEGMENTS||input.length>MAX_SEGMENTS)return null;
+function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[],minSegments:number):NarrationSegment[]|null {
+  if(!Array.isArray(input)||input.length<minSegments||input.length>MAX_SEGMENTS)return null;
   const out:NarrationSegment[]=[];
   for(const item of input.slice(0,MAX_SEGMENTS)){
     if(!item||typeof item!=="object")continue;
@@ -125,6 +126,8 @@ function normalizeSegments(input:unknown,cast:StoryCharacter[],positions:string[
 function buildPrompt(opts:GenerateOptions,feedback=""):string {
   const minWords=Math.round(opts.targetSeconds*2.0),maxWords=Math.round(opts.targetSeconds*2.7);
   const targetWords=Math.round(opts.targetSeconds*2.35);
+  const minSegments=Math.min(MAX_SEGMENTS,Math.max(MIN_SEGMENTS,Math.ceil(opts.targetSeconds/7.5)));
+  const targetWordsPerSegment=Math.round(targetWords/minSegments);
   return `You are the writer, storyboard artist and animation director for CHECKMAÎTRÉX MEDIA. Brand identity: Chess Stories. Human Minds. Extraordinary Games.
 STORY TYPE: ${opts.angle.label}
 ${opts.angle.direction}
@@ -154,10 +157,10 @@ Return ONLY JSON:
  "props":["table","board"]}]
 }
 Rules:
-- segments: 8 to 40; each text has 1-2 spoken sentences.
-- Also return a legal chess game as 4-40 SAN moves, starting from startFen=null (standard chess position) unless a valid FEN is essential to the story.
+- Return at least ${minSegments} narration segments and no more than ${MAX_SEGMENTS}; aim for ${minSegments} segments with about ${targetWordsPerSegment} words each. Every segment has 1-2 spoken sentences. Do not return only the short JSON example above.
+- Return a legal chess game as 4-${MAX_MOVES} SAN moves from the standard starting position. Always set startFen to null. Never invent or return a FEN string.
 - Every segment must have moveIndex from 0 to the number of moves; distribute indices through the game so the board position visibly progresses.
-- The SAN line must be legal, coherent, and replayable. Build it one ply at a time from the current board position; verify each move before continuing. Do not invent illegal moves or guess SAN notation.
+- The SAN line must be legal, coherent, and replayable. Build it one ply at a time from the current board position; verify each move before continuing. Do not invent illegal moves or guess SAN notation. Prefer a shorter, fully legal line over a longer speculative line.
 - Total narration: ${minWords} to ${maxWords} words. Aim close to ${targetWords} words (about 2.35 words/second) for approximately ${opts.targetSeconds} seconds. Do not aim for the minimum.
 - Distribute narration evenly across segments. Each segment should contain two complete, natural spoken sentences with enough detail to explain the story and chess idea; do not use short filler sentences.
 - First segment hooks immediately. No welcome or video introduction.
@@ -174,8 +177,8 @@ const RESPONSE_SCHEMA = {
   properties: {
     title: { type: "string", minLength: 8, maxLength: 60 },
     subtitle: { type: "string", maxLength: 90 },
-    startFen: { type: ["string", "null"] },
-    moves: { type: "array", minItems: 4, maxItems: 40, items: { type: "string" } },
+    startFen: { type: "null" },
+    moves: { type: "array", minItems: 4, maxItems: MAX_MOVES, items: { type: "string" } },
     cast: {
       type: "array", minItems: 1, maxItems: 6,
       items: {
@@ -283,13 +286,15 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     if(near.score>=SIMILARITY_LIMIT){
       feedback=`title "${title}" is too close to the already-published "${near.title}"`;continue;
     }
-    const startFen=typeof raw.startFen==="string"&&raw.startFen.trim()?raw.startFen.trim():null;
+    if(raw.startFen!==null){feedback="startFen must be null; use the standard starting position and do not return a FEN string";continue;}
+    const startFen=null;
     const moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
     const chessValidation=validateLine(startFen,moves);
     if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}. Correct the first illegal ply using only a legal move from the supplied list, then replay and verify every later move from the corrected position; keep the legal prefix unchanged.`;continue;}
     const cast=normalizeCast(raw.cast);
-    const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[]);
-    if(!segments){feedback="segments must be 8 to 40 objects with a text field";continue;}
+    const minSegments=Math.min(MAX_SEGMENTS,Math.max(MIN_SEGMENTS,Math.ceil(targetSeconds/7.5)));
+    const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[],minSegments);
+    if(!segments){feedback="segments must contain at least "+minSegments+" and no more than "+MAX_SEGMENTS+" objects with non-empty text";continue;}
     const wordCount=segments.reduce((total,segment)=>total+segment.text.split(/\s+/).filter(Boolean).length,0);
     // Keep runtime validation aligned with the narration rate requested in the prompt (2.0–2.7 words/sec).
     const minWords=Math.round(targetSeconds*2.0),maxWords=Math.round(targetSeconds*2.7);
