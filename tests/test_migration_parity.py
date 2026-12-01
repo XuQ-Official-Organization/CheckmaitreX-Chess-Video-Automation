@@ -71,6 +71,21 @@ class MigrationParityTests(unittest.TestCase):
         for migration in ("0003_scheduled_slots.sql", "0004_schema_parity.sql"):
             self.db.executescript((ROOT / "migrations" / migration).read_text(encoding="utf-8"))
 
+    def test_production_baseline_receives_missing_render_job_unique_index(self) -> None:
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute(
+                "CREATE TABLE render_jobs (id TEXT PRIMARY KEY, day TEXT NOT NULL, slot INTEGER NOT NULL)"
+            )
+            for migration in ("0003_scheduled_slots.sql", "0004_schema_parity.sql"):
+                db.executescript((ROOT / "migrations" / migration).read_text(encoding="utf-8"))
+            indexes = {
+                row[1]: row[2] for row in db.execute("PRAGMA index_list(render_jobs)")
+            }
+            self.assertEqual(indexes.get("idx_render_jobs_day_slot"), 1)
+        finally:
+            db.close()
+
     def test_migrations_do_not_drop_existing_video_or_job_rows(self) -> None:
         self.db.execute(
             """INSERT INTO videos
