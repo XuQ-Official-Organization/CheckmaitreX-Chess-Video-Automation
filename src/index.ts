@@ -83,6 +83,27 @@ export default {
 
       if (path === "/health") return json({ ok: true, day: manilaDay() });
 
+      if (path === "/api/schedules/register" && method === "POST") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const body = (await request.json().catch(() => ({}))) as { day?: string; slot?: number };
+        const day = body.day;
+        const slot = body.slot;
+        if (typeof day !== "string"
+            || !/^\\d{4}-\\d{2}-\\d{2}$/.test(day)
+            || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))
+            || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day
+            || !Number.isInteger(slot) || Number(slot) < 0 || Number(slot) > 3) {
+          return json({ error: "valid day (YYYY-MM-DD) and slot (0-3) are required" }, 400);
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+           VALUES (?, ?, 'queued', 0, ?, ?)
+           ON CONFLICT(day, slot) DO NOTHING`,
+        ).bind(day, slot, now, now).run();
+        return json({ ok: true, day, slot });
+      }
+
       if (path === "/api/recovery/claim" && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const now = new Date();
