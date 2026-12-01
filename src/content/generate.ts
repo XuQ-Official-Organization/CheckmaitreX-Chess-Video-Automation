@@ -256,6 +256,80 @@ function parseModelResponse(value: unknown): RawPlan | null {
   return null;
 }
 
+interface ChessRepairResult {
+  moves: string[];
+  validation: ReturnType<typeof validateLine>;
+}
+
+/**
+ * Ask the model to repair only the first illegal SAN ply. The already-valid
+ * prefix is immutable, and the complete returned line is replayed locally.
+ * A repair response is never trusted until chess.js validates every ply.
+ */
+async function repairIllegalChessLine(
+  env: Env,
+  originalMoves: string[],
+  validation: ReturnType<typeof validateLine>,
+): Promise<ChessRepairResult | null> {
+  const invalidPly = validation.invalidPly;
+  const legalMoves = validation.legalMoves;
+  if (invalidPly === undefined || !validation.positionFen || !legalMoves?.length) return null;
+
+  const repairSchema = {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      moves: { type: "array", minItems: 4, maxItems: MAX_MOVES, items: { type: "string" } },
+    },
+    required: ["moves"],
+  };
+
+  try {
+    const response = await env.AI.run(MODEL as never, {
+      messages: [
+        {
+          role: "system",
+          content: "You are a precise chess SAN repair engine. Return only JSON matching the schema. Never guess a move.",
+        },
+        {
+          role: "user",
+          content: [
+            "Repair this chess move list. The first illegal move is at zero-based ply " + invalidPly + ".",
+            "Current position FEN: " + validation.positionFen,
+            "The legal SAN moves at this exact position are: " + legalMoves.join(", "),
+            "The valid prefix is immutable and must be copied exactly: " + JSON.stringify(validation.validPrefix ?? []),
+            "Original full move list: " + JSON.stringify(originalMoves),
+            "Replace the illegal move with exactly one move from the legal list, then replay and repair the remaining suffix so every later move is legal.",
+            "Return a JSON object containing only the complete moves array. Keep at least four plies and no more than " + MAX_MOVES + ".",
+          ].join("\n"),
+        },
+      ],
+      response_format: { type: "json_schema", json_schema: repairSchema },
+      temperature: 0,
+      max_tokens: 2048,
+    } as never) as unknown;
+    const parsed = parseModelResponse(response);
+    const candidate = Array.isArray(parsed?.moves)
+      ? parsed.moves.filter((move): move is string => typeof move === "string").map((move) => move.trim())
+      : [];
+    const prefix = validation.validPrefix ?? [];
+    if (
+      candidate.length < 4
+      || candidate.length > MAX_MOVES
+      || candidate.length <= invalidPly
+      || prefix.some((move, index) => candidate[index] !== move)
+      || !legalMoves.includes(candidate[invalidPly])
+    ) return null;
+
+    const repairedValidation = validateLine(null, candidate);
+    if (!repairedValidation.ok) return null;
+    return { moves: candidate, validation: repairedValidation };
+  } catch (error) {
+    console.warn("generate: targeted chess-line repair failed", error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
   const targetSeconds=Math.round(opts.targetSeconds);
   if(!Number.isFinite(targetSeconds)||targetSeconds<60||targetSeconds>300){
@@ -288,10 +362,17 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     }
     if(raw.startFen!==null){feedback="startFen must be null; use the standard starting position and do not return a FEN string";continue;}
     const startFen=null;
-    const moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
+    let moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
     if(moves.length>MAX_MOVES){feedback=`chess line must contain no more than ${MAX_MOVES} plies; shorten it while keeping the line legal`;continue;}
-    const chessValidation=validateLine(startFen,moves);
-    if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}. Correct the first illegal ply using only a legal move from the supplied list, then replay and verify every later move from the corrected position; keep the legal prefix unchanged.`;continue;}
+    let chessValidation=validateLine(startFen,moves);
+    if(!chessValidation.ok && chessValidation.invalidPly !== undefined){
+      const repaired=await repairIllegalChessLine(env,moves,chessValidation);
+      if(repaired){
+        moves=repaired.moves;
+        chessValidation=repaired.validation;
+      }
+    }
+    if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}. The next attempt must rebuild a legal line from the standard starting position, preserve the valid prefix, and verify every ply with chess.js.`;continue;}
     const cast=normalizeCast(raw.cast);
     const minSegments=Math.min(MAX_SEGMENTS,Math.max(MIN_SEGMENTS,Math.ceil(targetSeconds/7.5)));
     const segments=normalizeSegments(raw.segments,cast,chessValidation.positions??[],minSegments);

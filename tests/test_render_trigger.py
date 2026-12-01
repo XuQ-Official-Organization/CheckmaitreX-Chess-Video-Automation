@@ -43,9 +43,9 @@ class RenderWorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.slot != ''", self.workflow)
         self.assertIn("SLOT: ${{ needs.resolve.outputs.slot }}", self.workflow)
 
-    def test_render_requires_main_and_explicit_activation(self):
-        self.assertIn("github.ref == 'refs/heads/main'", self.workflow)
-        self.assertIn("vars.ENABLE_SCHEDULED_PUBLISHING == 'true'", self.workflow)
+    def test_render_requires_main_and_resolved_slot(self):
+        self.assertIn("if: needs.resolve.outputs.slot != '' && github.ref == 'refs/heads/main'", self.workflow)
+        self.assertNotIn("vars.ENABLE_SCHEDULED_PUBLISHING", self.workflow)
 
     def test_recovery_remains_paused_until_activation(self):
         recovery = RECOVERY_WORKFLOW.read_text(encoding="utf-8")
