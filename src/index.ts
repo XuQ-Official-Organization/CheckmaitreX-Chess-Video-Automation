@@ -83,6 +83,32 @@ export default {
 
       if (path === "/health") return json({ ok: true, day: manilaDay() });
 
+      if (path === "/api/recovery/claim" && method === "POST") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const staleGenerating = new Date(now.getTime() - 75 * 60 * 1000).toISOString();
+        const staleQueued = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+        const claimed = await env.DB.prepare(
+          `UPDATE scheduled_slots
+           SET status = 'queued', attempts = attempts + 1, updated_at = ?
+           WHERE rowid IN (
+             SELECT rowid FROM scheduled_slots
+             WHERE attempts < 4 AND (
+               status = 'failed'
+               OR (status IN ('generating', 'rendering') AND updated_at <= ?)
+               OR (status = 'queued' AND updated_at <= ?)
+             )
+             ORDER BY day ASC, slot ASC
+             LIMIT 4
+           )
+           RETURNING day, slot, job_id, attempts`,
+        ).bind(nowIso, staleGenerating, staleQueued).all<{
+          day: string; slot: number; job_id: string | null; attempts: number;
+        }>();
+        return json({ slots: claimed.results ?? [] });
+      }
+
       if (path === "/api/jobs" && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
