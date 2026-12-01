@@ -266,25 +266,32 @@ export default {
             )
             .run();
         }
-        const hasFailedPlatform = body.posts.some((post) => post.status === "failed");
-        const hasConfirmedPost = body.posts.some((post) =>
-          post.status === "posted" || post.status === "already_posted"
-        );
+        const requiredPlatforms = ["facebook", "youtube"];
+        const confirmed = new Set(body.posts
+          .filter((post) => post.status === "posted" || post.status === "already_posted")
+          .map((post) => post.platform));
+        const missingOrFailed = requiredPlatforms.filter((platform) => !confirmed.has(platform));
         const video = await env.DB.prepare("SELECT day, slot FROM videos WHERE id = ?")
           .bind(body.videoId)
           .first<{ day: string; slot: number }>();
         if (video) {
-          const slotStatus = hasFailedPlatform ? "failed" : hasConfirmedPost ? "published" : "completed";
-          const failure = hasFailedPlatform
-            ? body.posts.filter((post) => post.status === "failed")
-                .map((post) => `${post.platform}: ${post.error ?? "publish failed"}`)
-                .join("; ").slice(0, 2000)
+          const slotStatus = missingOrFailed.length === 0 ? "published" : "failed";
+          const failure = missingOrFailed.length
+            ? missingOrFailed.map((platform) => {
+                const result = body.posts.find((post) => post.platform === platform);
+                return `${platform}: ${result?.error ?? result?.status ?? "no publication confirmation"}`;
+              }).join("; ").slice(0, 2000)
             : null;
           await env.DB.prepare(
             "UPDATE scheduled_slots SET status = ?, last_error = ?, updated_at = ? WHERE day = ? AND slot = ?",
           ).bind(slotStatus, failure, now, video.day, video.slot).run();
         }
-        return json({ ok: true, recorded: body.posts.length, scheduleStatus: hasFailedPlatform ? "failed" : hasConfirmedPost ? "published" : "completed" });
+        return json({
+          ok: true,
+          recorded: body.posts.length,
+          scheduleStatus: missingOrFailed.length === 0 ? "published" : "failed",
+          missingOrFailed,
+        });
       }
 
       if (path === "/oauth/debug" && method === "GET") {
