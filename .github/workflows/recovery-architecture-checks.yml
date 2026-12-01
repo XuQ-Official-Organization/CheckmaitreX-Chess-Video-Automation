@@ -24,6 +24,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Typecheck Worker
         run: npm run typecheck
+      - name: Verify Facebook, YouTube, and paused TikTok OAuth scopes
+        run: npm run test:oauth-scopes
       - name: Test AI generation and chess validation
         run: npm run test:video-content
       - uses: actions/setup-python@v5
