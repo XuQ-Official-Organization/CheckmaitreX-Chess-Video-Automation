@@ -183,13 +183,16 @@ jobs:
           echo "Facebook publication confirmed."
           # Any connected supported platform failure fails this run so the
           # schedule ledger can retry it. TikTok remains intentionally paused.
-          if jq -e '.youtube.access_token and (.youtube.refresh_error == null)' accounts.json >/dev/null; then
-            if ! jq -e 'any(.[]; .platform == "youtube" and (.status == "posted" or .status == "already_posted"))' posts.json >/dev/null; then
-              echo "YouTube publication did not complete; it will be retried independently." >&2
-              jq '.[] | select(.platform == "youtube") | {status, error}' posts.json >&2
-              exit 1
-            fi
+          if ! jq -e '.youtube.access_token and (.youtube.access_token | type == "string" and length > 0) and (.youtube.refresh_error == null)' accounts.json >/dev/null; then
+            echo "YouTube channel is not connected or its publishing credentials could not be loaded." >&2
+            exit 1
           fi
+          if ! jq -e 'any(.[]; .platform == "youtube" and ((.status == "posted" and (.platform_post_id | type == "string" and length > 0)) or .status == "already_posted"))' posts.json >/dev/null; then
+            echo "YouTube did not confirm publication:" >&2
+            jq '.[] | select(.platform == "youtube") | {status, error}' posts.json >&2
+            exit 1
+          fi
+          echo "YouTube publication confirmed."
 
       - name: Report the results
         if: always() && steps.complete.outputs.video_id != ''
