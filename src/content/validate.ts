@@ -6,6 +6,10 @@ export interface ValidationResult {
   finalFen?: string;
   positions?: string[];
   plyCount?: number;
+  invalidPly?: number;
+  positionFen?: string;
+  legalMoves?: string[];
+  validPrefix?: string[];
 }
 
 /**
