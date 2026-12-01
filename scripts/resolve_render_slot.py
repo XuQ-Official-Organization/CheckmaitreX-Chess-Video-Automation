@@ -56,11 +56,11 @@ def main() -> None:
     import os
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         if slot is not None:
-            output.write(f"slot={slot}\\n")
-            output.write(f"day={day}\\n")
+            output.write(f"slot={slot}\n")
+            output.write(f"day={day}\n")
             print(f"Resolved Manila schedule {day}, slot {slot}.")
         else:
-            output.write(f"skip={skip}\\n")
+            output.write(f"skip={skip}\n")
             print("No publishing slot is inside the recovery window; skipping safely.")
 
 if __name__ == "__main__":
