@@ -110,14 +110,39 @@ export default {
         const nowIso = now.toISOString();
         const staleGenerating = new Date(now.getTime() - 75 * 60 * 1000).toISOString();
         const staleDispatching = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+        const staleQueued = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+
+        // Reconcile schedule slots missed entirely by GitHub's cron delivery.
+        // Only create slots that are at least 15 minutes old and no more than
+        // 24 hours late; the date+slot primary key makes this idempotent.
+        const scheduleTimes = ["06:05", "12:05", "18:05", "00:05"];
+        const today = manilaDay(now);
+        const dueSlots = [];
+        for (const offset of [0, 1]) {
+          const day = new Date(Date.parse(`${today}T00:00:00Z`) - offset * 86_400_000)
+            .toISOString().slice(0, 10);
+          for (let slot = 0; slot < scheduleTimes.length; slot += 1) {
+            const targetMs = Date.parse(`${day}T${scheduleTimes[slot]}:00+08:00`);
+            const ageMs = now.getTime() - targetMs;
+            if (ageMs >= 15 * 60 * 1000 && ageMs <= 24 * 60 * 60 * 1000) {
+              const targetIso = new Date(targetMs).toISOString();
+              dueSlots.push(env.DB.prepare(
+                `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+                 VALUES (?, ?, 'queued', 0, ?, ?) ON CONFLICT(day, slot) DO NOTHING`,
+              ).bind(day, slot, targetIso, targetIso));
+            }
+          }
+        }
+        if (dueSlots.length) await env.DB.batch(dueSlots);
+
         const claimed = await env.DB.prepare(
           `UPDATE scheduled_slots
            SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
            WHERE rowid IN (
              SELECT rowid FROM scheduled_slots
              WHERE attempts < 4 AND (
-               status IN ('failed', 'queued')
-               OR (status = 'dispatching' AND updated_at <= ?)
+               status = 'failed'
+               OR (status IN ('queued', 'dispatching') AND updated_at <= ?)
                OR (status IN ('generating', 'rendering') AND updated_at <= ?)
              )
              ORDER BY day ASC, slot ASC
