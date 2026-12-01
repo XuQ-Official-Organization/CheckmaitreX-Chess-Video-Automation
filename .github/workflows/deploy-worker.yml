@@ -11,11 +11,11 @@ on:
           - main
         default: main
       approval_phrase:
-        description: "Type APPROVE PRODUCTION RELEASE to authorize the production migration and deployment"
+        description: "Type APPROVE PRODUCTION RELEASE to authorize production Worker deployment"
         required: true
         type: string
       apply_production_migrations:
-        description: "Apply reviewed additive migrations to production D1"
+        description: "Apply reviewed additive migrations to production D1 (leave false for Worker-only deployment)"
         required: true
         type: boolean
         default: false
@@ -34,8 +34,8 @@ concurrency:
 
 jobs:
   deploy:
-    name: Apply production migrations and deploy Worker
-    if: inputs.approval_phrase == 'APPROVE PRODUCTION RELEASE' && inputs.apply_production_migrations == true && inputs.deploy_production_worker == true
+    name: Deploy Worker with optional production migrations
+    if: inputs.approval_phrase == 'APPROVE PRODUCTION RELEASE' && inputs.deploy_production_worker == true
     environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -73,6 +73,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_migration_parity.py"
 
       - name: Apply additive migrations to production D1
+        if: inputs.apply_production_migrations == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
