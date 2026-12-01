@@ -63,6 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://chess-video-automation-staging.chess-video-automation.workers.dev"
-          curl --fail-with-body -sS "$URL/health" -o health.json
+          # Cloudflare may briefly return 404 while the newly uploaded Worker
+          # propagates to the workers.dev edge. Retry before declaring deploy failure.
+          curl --fail-with-body -sS --retry 12 --retry-delay 5 --retry-all-errors --retry-max-time 90 "$URL/health" -o health.json
           cat health.json
           jq -e '.ok == true' health.json >/dev/null
