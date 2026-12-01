@@ -1,55 +1,43 @@
 # Chess Video Backup Scheduler
 
-This is a separate Cloudflare Worker project. It does not replace or modify the existing
-`.github/workflows/render.yml` primary schedule or the existing video-generation Worker.
+This is a separate Cloudflare Worker that monitors the primary GitHub Actions schedule. It does not replace the video-generation Worker or the primary `.github/workflows/render.yml` workflow.
 
-## What it does
+## Schedule and recovery behavior
 
 - Runs a monitor every five minutes.
-- Checks the four Manila schedule windows (06:05, 12:05, 18:05, 00:05).
-- Waits at least 45 minutes after the expected GitHub schedule and only recovers within the same Manila date (up to 3.5 hours after the slot).
-- Looks for a matching GitHub Actions run with event `schedule` on the configured branch.
-- If no primary scheduled run exists, dispatches the existing `render.yml` workflow with the matching slot input.
-- Uses one separate SQLite-backed Durable Object per date/slot as a persistent dispatch guard.
-- Re-checks GitHub immediately before dispatch and records whether the primary run was seen or the backup was dispatched.
+- Monitors the four Manila schedule slots: 06:00, 12:00, 18:00, and 00:00.
+- Waits for the configured grace period (45 minutes in the current Worker configuration).
+- Recovers a missed slot only while it remains inside the 3.5-hour recovery window.
+- Preserves the original Manila calendar date, including the midnight slot whose UTC timestamp falls on the previous date.
+- Checks GitHub Actions history for a matching scheduled run before dispatching the primary `render.yml` workflow.
+- Uses a SQLite-backed Durable Object per date/slot as a persistent dispatch guard.
+- Records dispatch intent before calling GitHub so an ambiguous network result is not blindly retried.
 
-It does not call the Cloudflare video Worker directly, render videos, publish content, change OAuth,
-write to the existing D1 database, or access existing Worker secrets.
+| Manila time | Slot | Editorial assignment |
+|---|---:|---|
+| 06:00 | 0 | Opening Feature |
+| 12:00 | 1 | Human Decision |
+| 18:00 | 2 | Board Turning Point |
+| 00:00 | 3 | Midnight Feature |
 
-## Required configuration before deployment
+## Operational boundaries
 
-1. Create a fine-grained GitHub token restricted to this repository.
-2. Grant only **Actions: Read and write** and repository **Metadata: Read**.
-3. Add the token as the Cloudflare Worker secret named `GITHUB_TOKEN`.
-4. Deploy this Worker as a separate service named `chess-video-backup-scheduler`.
-5. Confirm its Cron Trigger is `*/5 * * * *` and the `DispatchGuard` SQLite Durable Object class is provisioned. Per-slot guard records expire automatically after 45 days.
-6. Confirm the first scheduled check in logs before relying on it.
+The backup scheduler does not render videos, publish content, change OAuth credentials, or write to the video Worker D1 database. It only dispatches the existing GitHub Actions workflow when the separate scheduled-publishing gate is enabled.
 
-The Worker is intentionally not deployed by this repository change. Production credentials,
-Cloudflare resources, and Cron Trigger activation require a separate explicit approval.
+The current source configuration keeps `ENABLE_SCHEDULED_PUBLISHING=false`. The gate must remain disabled until the owner separately approves production activation.
 
-## Important reliability boundary
+## Deployment requirements
 
-GitHub scheduled events can be delayed. The 45-minute grace period, stale-primary cutoff, shared slot concurrency key, and second run-history
-check reduce the chance of racing a late primary event, but no external monitor can prove that
-GitHub will never deliver a delayed event after the backup dispatch. The primary workflow also ignores scheduled events older than the 3.5-hour recovery window. Primary and backup dispatches use the same slot-based concurrency key. The existing render Worker
-must continue to enforce its per-day/per-slot job and published-video checks.
+1. Use a fine-grained GitHub token restricted to this repository.
+2. Grant only Actions read/write and repository metadata read permissions.
+3. Store it as the Cloudflare Worker secret `GITHUB_TOKEN`.
+4. Verify the existing Cron Trigger (`*/5 * * * *`) and `DispatchGuard` SQLite Durable Object binding.
+5. Run typecheck, schedule tests, and Wrangler dry-run before requesting production deployment approval.
 
-Before calling GitHub's dispatch endpoint, the monitor persists a `dispatching` marker. If the
-network response is ambiguous, it deliberately does not retry that slot automatically; inspect
-GitHub Actions first so an accepted dispatch is not repeated.
+The Worker is already present in the production Cloudflare account, but the deployed version predates the current four-slot source. Updating it requires the separate approval phrase in the repository's `Deploy backup scheduler Worker` workflow.
 
-## Manila schedule mapping
+## Reliability boundary
 
-| Manila time | Slot | Content |
-| --- | ---: | --- |
-| 06:05 | 0 | Opening Feature |
-| 12:05 | 1 | Human Decision |
-| 18:05 | 2 | Board Turning Point |
-| 00:05 | 3 | Cinematic Aftermath |
+The grace period and GitHub run-history checks reduce races with delayed primary schedules but cannot guarantee that GitHub will never deliver a late event after a backup dispatch. The primary Worker must continue enforcing per-day/per-slot job uniqueness and published-video checks.
 
-## Safety
-
-- The primary workflow schedule is updated in the same change so its slots stay aligned with the backup scheduler.
-- No changes are made to the existing production Worker, D1 database, R2 bucket, OAuth, or publishing code.
-- No manual workflow dispatch is performed by this repository change.
+If a GitHub dispatch request has an ambiguous result after the intent marker is saved, the scheduler deliberately stops automatic retries for that slot. Inspect GitHub Actions before manually recovering it.

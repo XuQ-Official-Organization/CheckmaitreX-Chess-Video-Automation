@@ -2,6 +2,7 @@ import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
 
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
+import { isValidScheduleSlot } from "./schedule";
 
 /** Manila is UTC+8, with no daylight saving. */
 export function manilaDay(now: Date = new Date()): string {
@@ -40,6 +41,7 @@ function isValidVideoPayload(payload: StoredPayload): boolean {
 }
 
 export async function startJob(env: Env, slot: number, scheduledDay?: string): Promise<StartJobResult> {
+  if (!isValidScheduleSlot(slot)) throw new Error("slot must be 0, 1, 2 or 3");
   const day = scheduledDay ?? manilaDay();
   // Recovery runs must retain the original Manila schedule date. Reject malformed
   // dates rather than silently assigning a delayed slot to today's date.

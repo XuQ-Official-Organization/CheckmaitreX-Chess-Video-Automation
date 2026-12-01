@@ -14,7 +14,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply chess-video-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply chess-video-db --local",
     "check:config:staging": "wrangler deploy --dry-run --env staging",
-    "test:auth": "npx --yes tsx@4.19.2 --test tests/auth.test.ts"
+    "test:auth": "npx --yes tsx@4.19.2 --test tests/auth.test.ts",
+    "test:schedule-slots": "npx --yes tsx@4.19.2 --test tests/schedule-slots.test.ts"
   },
   "dependencies": {
     "chess.js": "^1.0.0"
