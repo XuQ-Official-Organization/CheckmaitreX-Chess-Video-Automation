@@ -118,7 +118,7 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
   const recentTitles = (recent.results ?? []).map((row) => row.title);
 
   await env.DB.prepare(
-    "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + 1, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+    "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + CASE WHEN status = 'dispatching' THEN 0 ELSE 1 END, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
   ).bind(new Date().toISOString(), day, slot).run();
 
   let content: Awaited<ReturnType<typeof generateContent>>;
