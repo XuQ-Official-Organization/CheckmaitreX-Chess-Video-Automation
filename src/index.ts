@@ -89,7 +89,8 @@ export default {
         if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
           return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
         }
-        return json(await startJob(env, slot));
+        const scheduledDay = url.searchParams.get("day") ?? undefined;
+        return json(await startJob(env, slot, scheduledDay));
       }
 
       const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
