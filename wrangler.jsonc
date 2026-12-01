@@ -39,9 +39,7 @@
     // true  = post automatically, you monitor afterwards
     // false = every video waits for Approve on /review
     "AUTO_APPROVE": "true"
-  }
-
-  ,
+  },
   "env": {
     "staging": {
       "name": "chess-video-automation-staging",
