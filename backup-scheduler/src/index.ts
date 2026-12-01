@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { candidateSchedules, workflowDispatchInputs } from "./schedule";
+import { candidateSchedules, isScheduledPublishingEnabled, workflowDispatchInputs } from "./schedule";
 
 const CLAIM_TTL_MS = 10 * 60 * 1000;
 
@@ -17,6 +17,7 @@ interface Env {
   GITHUB_BRANCH: string;
   WORKFLOW_FILE: string;
   GRACE_MINUTES: string;
+  ENABLE_SCHEDULED_PUBLISHING?: string;
   DISPATCH_GUARD: DurableObjectNamespace<DispatchGuard>;
 }
 
@@ -127,6 +128,12 @@ async function guardRequest(
 }
 
 async function monitorSchedules(env: Env): Promise<void> {
+  // A second, Cloudflare-side gate prevents the backup dispatcher from
+  // consuming schedule claims until the owner explicitly activates publishing.
+  if (!isScheduledPublishingEnabled(env.ENABLE_SCHEDULED_PUBLISHING)) {
+    console.log("scheduled_publishing_disabled");
+    return;
+  }
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN secret is not configured");
 
   const now = new Date();
