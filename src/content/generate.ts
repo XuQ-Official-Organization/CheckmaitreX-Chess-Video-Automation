@@ -194,7 +194,7 @@ const RESPONSE_SCHEMA = {
       items: {
         type: "object", additionalProperties: false,
         properties: {
-          moveIndex: { type: "integer", minimum: 0, maximum: 40 },
+          moveIndex: { type: "integer", minimum: 0, maximum: MAX_MOVES },
           text: { type: "string", minLength: 12, maxLength: 500 },
           environment: { type: "string", enum: ["hall", "castle", "street", "room", "arena", "outdoor", "void"] },
           camera: {
@@ -289,6 +289,7 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     if(raw.startFen!==null){feedback="startFen must be null; use the standard starting position and do not return a FEN string";continue;}
     const startFen=null;
     const moves=Array.isArray(raw.moves)?raw.moves.filter((move):move is string=>typeof move==="string").map(move=>move.trim()):[];
+    if(moves.length>MAX_MOVES){feedback=`chess line must contain no more than ${MAX_MOVES} plies; shorten it while keeping the line legal`;continue;}
     const chessValidation=validateLine(startFen,moves);
     if(!chessValidation.ok){feedback=`chess line rejected: ${chessValidation.error??"invalid SAN line"}. Correct the first illegal ply using only a legal move from the supplied list, then replay and verify every later move from the corrected position; keep the legal prefix unchanged.`;continue;}
     const cast=normalizeCast(raw.cast);
