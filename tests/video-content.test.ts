@@ -80,6 +80,33 @@ async function testStringResponseShape() {
   assert(result.segments.length === 8, "all eight narration scenes should be retained");
 }
 
+async function testOpenAIChatCompletionResponseShape() {
+  const env = {
+    AI: {
+      run: async () => ({
+        id: "test-response",
+        object: "chat.completion",
+        choices: [{
+          index: 0,
+          message: {
+            role: "assistant",
+            content: JSON.stringify(makePlan(["e4", "e5", "Nf3", "Nc6"])),
+          },
+          finish_reason: "stop",
+        }],
+      }),
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.contentSource === "llm", "OpenAI-compatible Workers AI responses must be parsed as AI content");
+  assert(result.title === "The Quiet Center", "the structured title must be retained");
+}
+
 async function testRejectedResponseFeedsFeedbackIntoRetry() {
   let calls = 0;
   let secondPrompt = "";
@@ -180,6 +207,7 @@ async function main() {
   testValidationFeedbackIncludesEveryLegalMove();
   await testStructuredResponseObject();
   await testStringResponseShape();
+  await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
   await testIllegalChessLineFailsClosed();
   console.log("Video content tests passed.");
