@@ -72,6 +72,8 @@ This checklist is the source of truth for release readiness. A task is marked **
 - [ ] Verify `/health` after the propagation-retry workflow passes, then test schedule registration, job creation, generation failure recording, render completion, and recovery claims.
 - [ ] Verify review/connect pages and OAuth callback state handling.
 - [ ] Test Facebook and YouTube integrations with approved staging test accounts or a safe non-publishing test path.
+- [ ] Run the read-only staging smoke workflow to verify health, authenticated GET APIs, query-token rejection, and secure browser-session redirects.
+- [ ] Verify OAuth callback state handling with separate staging credentials and approved test accounts.
 - [ ] Verify retry/idempotency behavior without publishing duplicate content.
 - [ ] Record staging evidence and resolve all failures before production.
 
