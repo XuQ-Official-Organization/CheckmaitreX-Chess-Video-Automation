@@ -56,7 +56,7 @@ export function validateLine(startFen: string | null, moves: string[]): Validati
         ok: false,
         error:
           `illegal move "${san}" at ply ${i} in position ${chess.fen()}. ` +
-          `Legal moves here: ${legal.slice(0, 14).join(", ")}`,
+          `All legal moves here (${legal.length}): ${legal.join(", ")}`,
       };
     }
   }
