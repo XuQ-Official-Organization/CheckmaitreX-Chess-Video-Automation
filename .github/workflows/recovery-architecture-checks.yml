@@ -37,6 +37,8 @@ jobs:
         run: python -m py_compile render/publish.py
       - name: Verify final platform scope and pause controls
         run: python -m unittest discover -s tests -p "test_publisher_scope.py"
+      - name: Test additive schema parity from partial staging baseline
+        run: python -m unittest discover -s tests -p "test_migration_parity.py"
       - name: Validate migration structure and SQLite behavior
         run: |
           python - <<'PY'
