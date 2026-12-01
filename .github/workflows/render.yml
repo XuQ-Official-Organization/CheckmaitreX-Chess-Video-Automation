@@ -41,7 +41,7 @@ jobs:
           python-version: "3.12"
 
       - name: Test Manila slot resolver
-        run: python3 tests/test_resolve_render_slot.py
+        run: PYTHONPATH=. python3 tests/test_resolve_render_slot.py
 
       - name: Resolve slot
         id: slot
