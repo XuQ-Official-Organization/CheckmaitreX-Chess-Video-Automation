@@ -26,12 +26,11 @@ Instagram, Threads, and X are not part of this project.
 
 | Slot | Manila time | Story angle |
 |---:|---:|---|
-| 0 | 6:05 AM | Opening Feature |
-| 1 | 12:05 PM | Human Decision |
-| 2 | 6:05 PM | Board Turning Point |
-| 3 | 12:05 AM | Cinematic Aftermath |
+| 0 | 12:00 PM | Opening Feature |
+| 1 | 6:00 PM | Human Decision |
+| 2 | 9:00 PM | Board Turning Point |
 
-The schedule is defined in `.github/workflows/render.yml`. Keep the cron expressions and resolver mapping synchronized.
+The schedule runs three times daily at 12:00 PM, 6:00 PM, and 9:00 PM Manila time. It is defined in `.github/workflows/render.yml`; keep the cron expressions, primary resolver, Worker recovery mapping, and backup scheduler synchronized.
 
 ## Architecture
 
