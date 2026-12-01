@@ -37,7 +37,6 @@ function esc(value: unknown): string {
 
 export async function renderConnectPage(
   env: Env,
-  url: URL,
 ): Promise<Response> {
   const rows = await env.DB.prepare(
     "SELECT platform, account_name, connected_at, expires_at FROM social_accounts",
