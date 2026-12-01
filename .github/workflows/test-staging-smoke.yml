@@ -1,0 +1,82 @@
+name: Verify staging Worker smoke tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chess-video-staging-smoke-tests
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    name: Read-only staging health and authenticated route checks
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Validate staging test configuration
+        env:
+          STAGING_WORKER_URL: ${{ secrets.STAGING_WORKER_URL }}
+          STAGING_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_WORKER_URL" || { echo "::error::STAGING_WORKER_URL is missing from the staging environment"; exit 1; }
+          test -n "$STAGING_API_TOKEN" || { echo "::error::STAGING_API_TOKEN is missing from the staging environment"; exit 1; }
+          case "$STAGING_WORKER_URL" in
+            https://chess-video-automation-staging.*.workers.dev) ;;
+            *) echo "::error::STAGING_WORKER_URL must point to the isolated staging Worker"; exit 1 ;;
+          esac
+
+      - name: Verify public health and service metadata
+        env:
+          STAGING_WORKER_URL: ${{ secrets.STAGING_WORKER_URL }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS --retry 12 --retry-delay 5 --retry-all-errors --retry-max-time 90 "$STAGING_WORKER_URL/health" -o health.json
+          jq -e '.ok == true' health.json >/dev/null
+          curl --fail-with-body -sS "$STAGING_WORKER_URL/" -o root.json
+          jq -e '.service == "chess-video-automation"' root.json >/dev/null
+
+      - name: Verify authenticated read-only APIs
+        env:
+          STAGING_WORKER_URL: ${{ secrets.STAGING_WORKER_URL }}
+          STAGING_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          for endpoint in api/accounts jobs videos posts; do
+            curl --fail-with-body -sS "$STAGING_WORKER_URL/$endpoint" \
+              -H "x-api-token: $STAGING_API_TOKEN" -o response.json
+            jq -e 'type == "object" or type == "array"' response.json >/dev/null
+          done
+
+          # API routes must reject query-string credentials.
+          status=$(curl -sS -o query-auth.json -w "%{http_code}" "$STAGING_WORKER_URL/api/accounts?token=$STAGING_API_TOKEN")
+          test "$status" = "401"
+
+      - name: Verify private browser session redirects
+        env:
+          STAGING_WORKER_URL: ${{ secrets.STAGING_WORKER_URL }}
+          STAGING_API_TOKEN: ${{ secrets.STAGING_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          for page in review connect; do
+            status=$(curl -sS -D "$page.headers" -o /dev/null -w "%{http_code}" \
+              -c "$page.cookies" "$STAGING_WORKER_URL/$page?token=$STAGING_API_TOKEN")
+            test "$status" = "302"
+            location=$(awk 'tolower($1) == "location:" {print $2}' "$page.headers" | tr -d '\r')
+            test "$location" = "$STAGING_WORKER_URL/$page"
+            grep -qi "HttpOnly" "$page.headers"
+            grep -qi "Secure" "$page.headers"
+            grep -qi "SameSite=Strict" "$page.headers"
+            status=$(curl -sS -o "$page.html" -w "%{http_code}" \
+              -b "$page.cookies" "$STAGING_WORKER_URL/$page")
+            test "$status" = "200"
+            grep -qi "<html" "$page.html"
+          done
+
+      - name: Confirm no staging data or publishing writes were performed
+        if: always()
+        run: echo "This smoke test performs GET requests only; it does not create jobs, modify D1, connect OAuth accounts, or publish content."
