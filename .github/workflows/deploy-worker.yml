@@ -66,6 +66,8 @@ jobs:
 
       - name: Typecheck
         run: npx tsc --noEmit
+      - name: Validate production Worker bundle without deploying
+        run: npx wrangler deploy --dry-run --config wrangler.jsonc
 
       - name: Test additive production migration structure
         run: python -m unittest discover -s tests -p "test_migration_parity.py"
