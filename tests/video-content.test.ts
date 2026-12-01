@@ -166,11 +166,14 @@ function testFixedWeeklyEditorialProgramme() {
     assert(pickAngle(day).id === id, "incorrect editorial theme for " + day);
   }
   assert(ANGLES.length === 7, "exactly seven editorial themes are required");
-  const expectedSlots = ["Opening Feature", "Human Decision", "Board Turning Point", "Cinematic Aftermath"];
+  const expectedSlots = ["Opening Feature", "Human Decision", "Board Turning Point"];
   const slotAngles = expectedSlots.map((_label, slot) => pickAngle("2026-12-01", slot));
-  assert(slotAngles.every((angle) => angle.id === "chess-psychology"), "all four slots must share the daily editorial theme");
-  assert(slotAngles.every((angle, slot) => angle.label.includes(expectedSlots[slot])), "each slot must use its new distinct assignment");
-  assert(new Set(slotAngles.map((angle) => angle.label)).size === 4, "four slot assignments must be distinct");
+  assert(slotAngles.every((angle) => angle.id === "chess-psychology"), "all three slots must share the daily editorial theme");
+  assert(slotAngles.every((angle, slot) => angle.label.includes(expectedSlots[slot])), "each slot must use its distinct assignment");
+  assert(new Set(slotAngles.map((angle) => angle.label)).size === 3, "three slot assignments must be distinct");
+  let rejectedFourthSlot = false;
+  try { pickAngle("2026-12-01", 3); } catch { rejectedFourthSlot = true; }
+  assert(rejectedFourthSlot, "the removed fourth daily slot must be rejected");
 }
 async function main() {
   testFixedWeeklyEditorialProgramme();
