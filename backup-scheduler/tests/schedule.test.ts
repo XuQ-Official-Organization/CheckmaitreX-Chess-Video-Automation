@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { candidateSchedules, workflowDispatchInputs } from "../src/schedule.ts";
+import { candidateSchedules, isScheduledPublishingEnabled, workflowDispatchInputs } from "../src/schedule.ts";
 
 test("backup dispatch preserves the Manila date for the noon slot", () => {
   // 2026-12-02 12:30 in Manila; slot 0 was due at 12:00.
@@ -42,4 +42,11 @@ test("backup scheduler resolves the 6 PM slot independently", () => {
   assert.deepEqual(evening.map(({ slot, scheduleDate }) => ({ slot, scheduleDate })), [
     { slot: 1, scheduleDate: "2026-12-02" },
   ]);
+});
+
+test("scheduled publishing gate fails closed unless explicitly true", () => {
+  assert.equal(isScheduledPublishingEnabled(undefined), false);
+  assert.equal(isScheduledPublishingEnabled("false"), false);
+  assert.equal(isScheduledPublishingEnabled("TRUE"), false);
+  assert.equal(isScheduledPublishingEnabled("true"), true);
 });
