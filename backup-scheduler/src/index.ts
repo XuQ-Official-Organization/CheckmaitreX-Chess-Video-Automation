@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { candidateSchedules, workflowDispatchInputs } from "./schedule";
 
 interface Env {
   GITHUB_TOKEN: string;
@@ -26,96 +27,6 @@ interface GuardRecord {
   nonce: string;
   expiresAt: number;
   updatedAt: string;
-}
-
-interface SlotSchedule {
-  slot: number;
-  hourManila: number;
-  minuteManila: number;
-}
-
-const SLOTS: SlotSchedule[] = [
-  { slot: 0, hourManila: 6, minuteManila: 5 },
-  { slot: 1, hourManila: 12, minuteManila: 5 },
-  { slot: 2, hourManila: 18, minuteManila: 5 },
-  { slot: 3, hourManila: 0, minuteManila: 5 },
-];
-
-const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
-const MAX_RECOVERY_AGE_MS = 3.5 * 60 * 60 * 1000;
-const CLAIM_TTL_MS = 2 * 60 * 1000;
-
-function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8" },
-  });
-}
-
-function manilaDateParts(now: Date) {
-  const local = new Date(now.getTime() + MANILA_OFFSET_MS);
-  const date = new Date(
-    Date.UTC(
-      local.getUTCFullYear(),
-      local.getUTCMonth(),
-      local.getUTCDate(),
-    ),
-  );
-  return {
-    year: date.getUTCFullYear(),
-    month: date.getUTCMonth(),
-    day: date.getUTCDate(),
-  };
-}
-
-function scheduledUtcMs(
-  date: { year: number; month: number; day: number },
-  slot: SlotSchedule,
-): number {
-  // Manila is UTC+8 and has no daylight-saving changes.
-  return Date.UTC(
-    date.year,
-    date.month,
-    date.day,
-    slot.hourManila - 8,
-    slot.minuteManila,
-  );
-}
-
-function candidateSchedules(now: Date, graceMinutes: number) {
-  const candidates: Array<{
-    slot: number;
-    targetUtcMs: number;
-    scheduleDate: string;
-    key: string;
-  }> = [];
-
-  // Only recover slots from the current Manila date. The existing render
-  // Worker assigns the current Manila date when /api/jobs is called.
-  const date = manilaDateParts(now);
-  const scheduleDate = [
-      date.year,
-      String(date.month + 1).padStart(2, "0"),
-      String(date.day).padStart(2, "0"),
-    ].join("-");
-
-  for (const slot of SLOTS) {
-    const targetUtcMs = scheduledUtcMs(date, slot);
-    const elapsedMs = now.getTime() - targetUtcMs;
-    if (
-      elapsedMs >= graceMinutes * 60 * 1000 &&
-      elapsedMs <= MAX_RECOVERY_AGE_MS
-    ) {
-      candidates.push({
-        slot: slot.slot,
-        targetUtcMs,
-        scheduleDate,
-        key: `${scheduleDate}:slot-${slot.slot}`,
-      });
-    }
-  }
-
-  return candidates;
 }
 
 async function githubRequest(
@@ -173,7 +84,7 @@ async function hasPrimaryScheduledRun(
   });
 }
 
-async function dispatchSlot(env: Env, slot: number): Promise<void> {
+async function dispatchSlot(env: Env, slot: string, day: string): Promise<void> {
   const workflow = encodeURIComponent(env.WORKFLOW_FILE);
   const response = await githubRequest(
     env,
@@ -183,7 +94,7 @@ async function dispatchSlot(env: Env, slot: number): Promise<void> {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         ref: env.GITHUB_BRANCH,
-        inputs: { slot: String(slot) },
+        inputs: { slot, day },
       }),
     },
   );
@@ -239,7 +150,8 @@ async function monitorSchedules(env: Env): Promise<void> {
         throw new Error("Could not persist dispatch intent; refusing to dispatch.");
       }
       dispatchIntentSaved = true;
-      await dispatchSlot(env, candidate.slot);
+      const inputs = workflowDispatchInputs(candidate);
+      await dispatchSlot(env, inputs.slot, inputs.day);
       await guardRequest(env, "dispatched", candidate.key, claim.nonce);
       console.log("backup_dispatched", candidate.key);
       return; // Stagger missed slots instead of launching multiple renders at once.
