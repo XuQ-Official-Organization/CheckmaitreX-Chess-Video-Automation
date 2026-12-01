@@ -38,7 +38,6 @@ function esc(value: unknown): string {
 export async function renderConnectPage(
   env: Env,
   url: URL,
-  token: string | null,
 ): Promise<Response> {
   const rows = await env.DB.prepare(
     "SELECT platform, account_name, connected_at, expires_at FROM social_accounts",
@@ -47,7 +46,6 @@ export async function renderConnectPage(
   const connected = new Map<string, AccountRow>();
   for (const row of rows.results ?? []) connected.set(row.platform, row);
 
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
 
   const cards = PLATFORMS.map((platform) => {
     const account = connected.get(platform.id);
@@ -69,7 +67,7 @@ export async function renderConnectPage(
     const action = isPaused
       ? `<span class="meta">Publishing paused — no connection action available.</span>`
       : account
-        ? `<a class="btn ghost" href="/oauth/start/${esc(platform.id)}${esc(query)}">Reconnect</a>`
+        ? `<a class="btn ghost" href="/oauth/start/${esc(platform.id)}">Reconnect</a>`
         : `<a class="btn" href="/oauth/start/${esc(platform.id)}${esc(query)}">Connect</a>`;
 
     return `<article>
