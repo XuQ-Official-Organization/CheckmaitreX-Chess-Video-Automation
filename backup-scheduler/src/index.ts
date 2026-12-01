@@ -1,6 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
 import { candidateSchedules, workflowDispatchInputs } from "./schedule";
 
+const CLAIM_TTL_MS = 10 * 60 * 1000;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
 interface Env {
   GITHUB_TOKEN: string;
   GITHUB_OWNER: string;
