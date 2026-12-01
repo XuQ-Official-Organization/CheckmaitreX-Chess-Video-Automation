@@ -28,6 +28,8 @@ jobs:
         run: npm run test:oauth-scopes
       - name: Test AI generation and chess validation
         run: npm run test:video-content
+      - name: Test Worker four-slot schedule validation
+        run: npm run test:schedule-slots
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
