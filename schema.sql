@@ -64,6 +64,7 @@ CREATE TABLE social_accounts (
 CREATE TABLE oauth_states (
   state         TEXT PRIMARY KEY,
   platform      TEXT NOT NULL,
+  code_verifier TEXT,
   created_at    TEXT NOT NULL
 );
 
