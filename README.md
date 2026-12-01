@@ -91,6 +91,8 @@ The CI workflows cover:
 
 Passing CI does not replace staging verification. Recovery concurrency, real OAuth refresh, Facebook/YouTube uploads, and post-publication reconciliation must be tested in staging before production release.
 
+The manual `Deploy Worker` workflow now requires the exact confirmation phrase `APPROVE PRODUCTION RELEASE` and both production migration/deployment checkboxes. It applies the additive production migrations before deploying the Worker, then checks the health endpoint. It does not change secrets or enable `ENABLE_SCHEDULED_PUBLISHING`; scheduled publishing activation remains a separate approval.
+
 ## Release gates
 
 1. All required CI checks pass on the final PR head.
