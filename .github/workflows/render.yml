@@ -8,6 +8,11 @@ on:
     - cron: "5 16 * * *"  # 12:05 AM Manila — Cinematic Aftermath
   workflow_dispatch:
     inputs:
+      day:
+        description: "Original Manila schedule date (YYYY-MM-DD); leave blank for today"
+        type: string
+        required: false
+        default: ""
       slot:
         description: "Slot: 0 Opening Feature, 1 Human Decision, 2 Board Turning Point, 3 Cinematic Aftermath"
         type: choice
@@ -24,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       slot: ${{ steps.slot.outputs.slot }}
+      day: ${{ steps.slot.outputs.day }}
       skip: ${{ steps.slot.outputs.skip }}
     steps:
       # Use the workflow's selected ref so manual dispatches from this branch
@@ -34,24 +40,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Test Manila slot resolver
+        run: python3 tests/test_resolve_render_slot.py
+
       - name: Resolve slot
         id: slot
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
           MANUAL_SLOT: ${{ github.event.inputs.slot }}
+          MANUAL_DAY: ${{ github.event.inputs.day }}
         run: >-
           python3 scripts/resolve_render_slot.py
           --event-name "${EVENT_NAME}"
           --schedule "${EVENT_SCHEDULE}"
           --manual-slot "${MANUAL_SLOT}"
+          --manual-day "${MANUAL_DAY}"
 
   render:
     needs: resolve
-    if: needs.resolve.outputs.slot != ''
+    if: needs.resolve.outputs.slot != '' && github.ref == 'refs/heads/main' && vars.ENABLE_SCHEDULED_PUBLISHING == 'true'
     concurrency:
       # Serialize all runs targeting the same resolved slot, regardless of trigger source.
-      group: render-slot-${{ needs.resolve.outputs.slot }}
+      group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -60,6 +71,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+
+      - name: Register the scheduled slot before setup
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          SLOT: ${{ needs.resolve.outputs.slot }}
+          SCHEDULED_DAY: ${{ needs.resolve.outputs.day }}
+        run: |
+          set -euo pipefail
+          jq -n --arg day "$SCHEDULED_DAY" --argjson slot "$SLOT" '{day: $day, slot: $slot}' > schedule.json
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/schedules/register" \
+            -H "x-api-token: $API_TOKEN" \
+            -H "content-type: application/json" \
+            --data @schedule.json
 
       - uses: actions/setup-python@v5
         with:
@@ -79,9 +104,10 @@ jobs:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
           SLOT: ${{ needs.resolve.outputs.slot }}
+          SCHEDULED_DAY: ${{ needs.resolve.outputs.day }}
         run: |
           set -euo pipefail
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT" \
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT&day=$SCHEDULED_DAY" \
             -H "x-api-token: $API_TOKEN" -o job.json
           STATUS=$(jq -r '.status // empty' job.json)
           if [ -z "$STATUS" ]; then
@@ -91,7 +117,7 @@ jobs:
           fi
           echo "Worker status: $STATUS"
           if [ "$STATUS" = "already_published" ]; then
-            echo "Facebook already has this slot's video; no duplicate will be created."
+            echo "This schedule slot is already published; skipping duplicate rendering and publishing."
             echo "skip=already_published" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -104,7 +130,7 @@ jobs:
           echo "skip=" >> "$GITHUB_OUTPUT"
           jq '.payload' job.json > payload.json
           jq -r '.jobId' job.json > job_id
-          jq '{title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
+          jq '{videoId: .jobId, title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
 
       - name: Render
         if: steps.job.outputs.skip == ''
@@ -146,13 +172,27 @@ jobs:
             echo "Facebook Page is not connected or its publishing credentials could not be loaded." >&2
             exit 1
           fi
-          python render/publish.py result.json accounts.json video.json
-          if ! jq -e 'any(.[]; .platform == "facebook" and .status == "posted" and (.platform_post_id | type == "string" and length > 0))' posts.json >/dev/null; then
+          curl --fail-with-body -sS "$WORKER_URL/posts" \
+            -H "x-api-token: $API_TOKEN" -o existing_posts.json
+          python render/publish.py result.json accounts.json video.json existing_posts.json
+          if ! jq -e 'any(.[]; .platform == "facebook" and ((.status == "posted" and (.platform_post_id | type == "string" and length > 0)) or .status == "already_posted"))' posts.json >/dev/null; then
             echo "Facebook did not confirm publication:" >&2
             jq '.[] | select(.platform == "facebook") | {status, error}' posts.json >&2
             exit 1
           fi
           echo "Facebook publication confirmed."
+          # Any connected supported platform failure fails this run so the
+          # schedule ledger can retry it. TikTok remains intentionally paused.
+          if ! jq -e '.youtube.access_token and (.youtube.access_token | type == "string" and length > 0) and (.youtube.refresh_error == null)' accounts.json >/dev/null; then
+            echo "YouTube channel is not connected or its publishing credentials could not be loaded." >&2
+            exit 1
+          fi
+          if ! jq -e 'any(.[]; .platform == "youtube" and ((.status == "posted" and (.platform_post_id | type == "string" and length > 0)) or .status == "already_posted"))' posts.json >/dev/null; then
+            echo "YouTube did not confirm publication:" >&2
+            jq '.[] | select(.platform == "youtube") | {status, error}' posts.json >&2
+            exit 1
+          fi
+          echo "YouTube publication confirmed."
 
       - name: Report the results
         if: always() && steps.complete.outputs.video_id != ''

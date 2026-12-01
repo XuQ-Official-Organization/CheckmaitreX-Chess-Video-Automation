@@ -39,23 +39,37 @@ function isValidVideoPayload(payload: StoredPayload): boolean {
     );
 }
 
-export async function startJob(env: Env, slot: number): Promise<StartJobResult> {
-  const day = manilaDay();
+export async function startJob(env: Env, slot: number, scheduledDay?: string): Promise<StartJobResult> {
+  const day = scheduledDay ?? manilaDay();
+  // Recovery runs must retain the original Manila schedule date. Reject malformed
+  // dates rather than silently assigning a delayed slot to today's date.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)
+      || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))
+      || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day) {
+    throw new Error("scheduled day must be a valid YYYY-MM-DD date");
+  }
+
+  const scheduledNow = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+     VALUES (?, ?, 'queued', 0, ?, ?)
+     ON CONFLICT(day, slot) DO NOTHING`,
+  ).bind(day, slot, scheduledNow, scheduledNow).run();
+
+  const schedule = await env.DB.prepare(
+    "SELECT status FROM scheduled_slots WHERE day = ? AND slot = ?",
+  ).bind(day, slot).first<{ status: string }>();
+  if (schedule?.status === "published") {
+    return { day, status: "already_published" };
+  }
 
   // Video generation is independent of social publishing. Existing video rows
   // are metadata only; the render job payload is reused for artifact regeneration.
   const existingVideo = await env.DB.prepare(
-    `SELECT v.id, p.status AS facebook_status
-     FROM videos v
-     LEFT JOIN posts p ON p.video_id = v.id AND p.platform = 'facebook'
-     WHERE v.day = ? AND v.slot = ?`,
+    `SELECT id FROM videos WHERE day = ? AND slot = ?`,
   )
     .bind(day, slot)
-    .first<{ id: string; facebook_status: string | null }>();
-
-  if (existingVideo?.facebook_status === "posted") {
-    return { day, status: "already_published", jobId: existingVideo.id };
-  }
+    .first<{ id: string }>();
 
   const existing = await env.DB.prepare(
     "SELECT id, day, payload, status, updated_at FROM render_jobs WHERE day = ? AND slot = ?",
@@ -91,11 +105,14 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       throw new Error("Refusing to render a legacy fallback or incomplete video payload.");
     }
     const now = new Date().toISOString();
-    await env.DB.prepare(
-      "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
-    )
-      .bind(now, existing.id)
-      .run();
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE render_jobs SET status = 'pending', error = NULL, updated_at = ? WHERE id = ?",
+      ).bind(now, existing.id),
+      env.DB.prepare(
+        "UPDATE scheduled_slots SET status = 'rendering', job_id = ?, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+      ).bind(existing.id, now, day, slot),
+    ]);
 
     return { day: existing.day, status: "ready", jobId: existing.id, payload };
   }
@@ -107,12 +124,25 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
     .all<{ title: string }>();
   const recentTitles = (recent.results ?? []).map((row) => row.title);
 
-  const content = await generateContent(env, {
-    angle,
-    seed,
-    recentTitles,
-    targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
-  });
+  await env.DB.prepare(
+    "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + CASE WHEN status = 'dispatching' THEN 0 ELSE 1 END, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+  ).bind(new Date().toISOString(), day, slot).run();
+
+  let content: Awaited<ReturnType<typeof generateContent>>;
+  try {
+    content = await generateContent(env, {
+      angle,
+      seed,
+      recentTitles,
+      targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await env.DB.prepare(
+      "UPDATE scheduled_slots SET status = 'failed', last_error = ?, updated_at = ? WHERE day = ? AND slot = ?",
+    ).bind(message.slice(0, 2000), new Date().toISOString(), day, slot).run();
+    throw error;
+  }
 
   const jobId = crypto.randomUUID();
   const segments: RenderSegment[] = content.segments;
@@ -157,6 +187,10 @@ export async function startJob(env: Env, slot: number): Promise<StartJobResult> 
       now,
     )
     .run();
+
+  await env.DB.prepare(
+    "UPDATE scheduled_slots SET status = 'rendering', job_id = ?, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+  ).bind(jobId, now, day, slot).run();
 
   return { day, status: "ready", jobId, payload };
 }
@@ -228,6 +262,9 @@ export async function completeJob(
     env.DB.prepare(
       "UPDATE render_jobs SET status = 'done', error = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
     ).bind(now, jobId),
+    env.DB.prepare(
+      "UPDATE scheduled_slots SET status = 'completed', last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
+    ).bind(now, String(job.day), Number(job.slot)),
   ]);
   if (committed[1]?.meta?.changes !== 1) {
     throw new Error("Render job changed state before completion could be committed.");
@@ -237,7 +274,14 @@ export async function completeJob(
 }
 
 export async function failJob(env: Env, jobId: string, error: string): Promise<void> {
-  await env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
-    .bind(error.slice(0, 2000), new Date().toISOString(), jobId)
-    .run();
+  const now = new Date().toISOString();
+  const message = error.slice(0, 2000);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE render_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+      .bind(message, now, jobId),
+    env.DB.prepare(
+      `UPDATE scheduled_slots SET status = 'failed', last_error = ?, updated_at = ?
+       WHERE (day, slot) = (SELECT day, slot FROM render_jobs WHERE id = ?)`,
+    ).bind(message, now, jobId),
+  ]);
 }

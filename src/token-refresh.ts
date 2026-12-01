@@ -146,6 +146,8 @@ export async function getPublishAccounts(env: Env): Promise<Record<string, unkno
 
   const accounts: Record<string, unknown> = {};
   for (const row of rows.results ?? []) {
+    // TikTok is paused and must not trigger token decryption or external refresh calls.
+    if (row.platform === "tiktok") continue;
     try {
       accounts[row.platform] = await accountForPublishing(env, row);
     } catch (error) {

@@ -83,13 +83,86 @@ export default {
 
       if (path === "/health") return json({ ok: true, day: manilaDay() });
 
+      if (path === "/api/schedules/register" && method === "POST") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const body = (await request.json().catch(() => ({}))) as { day?: string; slot?: number };
+        const day = body.day;
+        const slot = body.slot;
+        if (typeof day !== "string"
+            || !/^\d{4}-\d{2}-\d{2}$/.test(day)
+            || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))
+            || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day
+            || !Number.isInteger(slot) || Number(slot) < 0 || Number(slot) > 3) {
+          return json({ error: "valid day (YYYY-MM-DD) and slot (0-3) are required" }, 400);
+        }
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+           VALUES (?, ?, 'queued', 0, ?, ?)
+           ON CONFLICT(day, slot) DO NOTHING`,
+        ).bind(day, slot, now, now).run();
+        return json({ ok: true, day, slot });
+      }
+
+      if (path === "/api/recovery/claim" && method === "POST") {
+        if (!authorized(request, env, url)) return unauthorized();
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const staleGenerating = new Date(now.getTime() - 75 * 60 * 1000).toISOString();
+        const staleDispatching = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+        const staleQueued = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+
+        // Reconcile schedule slots missed entirely by GitHub's cron delivery.
+        // Only create slots that are at least 15 minutes old and no more than
+        // 24 hours late; the date+slot primary key makes this idempotent.
+        const scheduleTimes = ["06:05", "12:05", "18:05", "00:05"];
+        const today = manilaDay(now);
+        const dueSlots = [];
+        for (const offset of [0, 1]) {
+          const day = new Date(Date.parse(`${today}T00:00:00Z`) - offset * 86_400_000)
+            .toISOString().slice(0, 10);
+          for (let slot = 0; slot < scheduleTimes.length; slot += 1) {
+            const targetMs = Date.parse(`${day}T${scheduleTimes[slot]}:00+08:00`);
+            const ageMs = now.getTime() - targetMs;
+            if (ageMs >= 15 * 60 * 1000 && ageMs <= 24 * 60 * 60 * 1000) {
+              const targetIso = new Date(targetMs).toISOString();
+              dueSlots.push(env.DB.prepare(
+                `INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at)
+                 VALUES (?, ?, 'queued', 0, ?, ?) ON CONFLICT(day, slot) DO NOTHING`,
+              ).bind(day, slot, targetIso, targetIso));
+            }
+          }
+        }
+        if (dueSlots.length) await env.DB.batch(dueSlots);
+
+        const claimed = await env.DB.prepare(
+          `UPDATE scheduled_slots
+           SET status = 'dispatching', attempts = attempts + 1, updated_at = ?
+           WHERE rowid IN (
+             SELECT rowid FROM scheduled_slots
+             WHERE attempts < 4 AND (
+               status = 'failed'
+               OR (status IN ('queued', 'dispatching') AND updated_at <= ?)
+               OR (status IN ('generating', 'rendering') AND updated_at <= ?)
+             )
+             ORDER BY day ASC, slot ASC
+             LIMIT 4
+           )
+           RETURNING day, slot, job_id, attempts`,
+        ).bind(nowIso, staleDispatching, staleGenerating).all<{
+          day: string; slot: number; job_id: string | null; attempts: number;
+        }>();
+        return json({ slots: claimed.results ?? [] });
+      }
+
       if (path === "/api/jobs" && method === "POST") {
         if (!authorized(request, env, url)) return unauthorized();
         const slot = Number(url.searchParams.get("slot") ?? "0");
         if (!Number.isInteger(slot) || slot < 0 || slot > 3) {
           return json({ error: "slot must be 0, 1, 2 or 3" }, 400);
         }
-        return json(await startJob(env, slot));
+        const scheduledDay = url.searchParams.get("day") ?? undefined;
+        return json(await startJob(env, slot, scheduledDay));
       }
 
       const jobMatch = path.match(/^\/api\/jobs\/([^/]+)$/);
@@ -164,21 +237,22 @@ export default {
             error?: string | null;
           }>;
         };
-        if (!body.videoId || !Array.isArray(body.posts)) {
+        const posts = body.posts;
+        if (!body.videoId || !Array.isArray(posts)) {
           return json({ error: "videoId and posts[] are required" }, 400);
         }
         const now = new Date().toISOString();
-        for (const post of body.posts) {
+        for (const post of posts) {
           await env.DB.prepare(
             `INSERT INTO posts (id, video_id, platform, status, platform_post_id, post_url, error, attempts, posted_at, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
              ON CONFLICT(video_id, platform) DO UPDATE SET
-               status = excluded.status,
-               platform_post_id = excluded.platform_post_id,
-               post_url = excluded.post_url,
-               error = excluded.error,
-               attempts = posts.attempts + 1,
-               posted_at = excluded.posted_at`,
+               status = CASE WHEN posts.status = 'posted' THEN 'posted' ELSE excluded.status END,
+               platform_post_id = COALESCE(posts.platform_post_id, excluded.platform_post_id),
+               post_url = COALESCE(posts.post_url, excluded.post_url),
+               error = CASE WHEN posts.status = 'posted' THEN NULL ELSE excluded.error END,
+               attempts = posts.attempts + CASE WHEN posts.status = 'posted' THEN 0 ELSE 1 END,
+               posted_at = COALESCE(posts.posted_at, excluded.posted_at)`,
           )
             .bind(
               crypto.randomUUID(),
@@ -193,7 +267,32 @@ export default {
             )
             .run();
         }
-        return json({ ok: true, recorded: body.posts.length });
+        const requiredPlatforms = ["facebook", "youtube"];
+        const confirmed = new Set(posts
+          .filter((post) => post.status === "posted" || post.status === "already_posted")
+          .map((post) => post.platform));
+        const missingOrFailed = requiredPlatforms.filter((platform) => !confirmed.has(platform));
+        const video = await env.DB.prepare("SELECT day, slot FROM videos WHERE id = ?")
+          .bind(body.videoId)
+          .first<{ day: string; slot: number }>();
+        if (video) {
+          const slotStatus = missingOrFailed.length === 0 ? "published" : "failed";
+          const failure = missingOrFailed.length
+            ? missingOrFailed.map((platform) => {
+                const result = posts.find((post) => post.platform === platform);
+                return `${platform}: ${result?.error ?? result?.status ?? "no publication confirmation"}`;
+              }).join("; ").slice(0, 2000)
+            : null;
+          await env.DB.prepare(
+            "UPDATE scheduled_slots SET status = ?, last_error = ?, updated_at = ? WHERE day = ? AND slot = ?",
+          ).bind(slotStatus, failure, now, video.day, video.slot).run();
+        }
+        return json({
+          ok: true,
+          recorded: posts.length,
+          scheduleStatus: missingOrFailed.length === 0 ? "published" : "failed",
+          missingOrFailed,
+        });
       }
 
       if (path === "/oauth/debug" && method === "GET") {

@@ -63,6 +63,9 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   if (!platform) {
     return page("Unknown platform", `<p>No platform named <code>${escapeHtml(platformId)}</code>.</p>`);
   }
+  if (platform.id === "tiktok") {
+    return page("TikTok publishing is paused", "<p>Account connection and Direct Post are disabled until the required creator-consent flow is implemented.</p>");
+  }
 
   const clientId = envValue(env, platform.clientIdEnv);
   const clientSecret = envValue(env, platform.clientSecretEnv);
@@ -88,8 +91,7 @@ export async function beginOAuth(env: Env, platformId: string, _url: URL): Promi
   const authorize = new URL(platform.authorizeUrl);
   const params = authorize.searchParams;
 
-  if (platform.id === "tiktok") params.set("client_key", clientId);
-  else params.set("client_id", clientId);
+  params.set("client_id", clientId);
 
   params.set("redirect_uri", redirectUri(env, platform));
   params.set("response_type", "code");
@@ -119,6 +121,9 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const platform = findPlatform(platformId);
   if (!platform) {
     return page("Unknown platform", `<p>No platform named <code>${escapeHtml(platformId)}</code>.</p>`);
+  }
+  if (platform.id === "tiktok") {
+    return page("TikTok publishing is paused", "<p>No TikTok account can be connected while Direct Post remains paused.</p>");
   }
 
   const error = url.searchParams.get("error");

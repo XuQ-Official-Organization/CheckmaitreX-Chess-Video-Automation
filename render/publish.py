@@ -185,7 +185,6 @@ def publish_youtube(account, video, path):
 
 PUBLISHERS = {
     "facebook": ("landscape", publish_facebook),
-    "tiktok": ("verticalShort", publish_tiktok),
     "youtube": ("landscape", publish_youtube),
 }
 
@@ -198,10 +197,20 @@ def main():
     result = json.loads(result_path.read_text())
     accounts = json.loads(accounts_path.read_text())
     video = json.loads(video_path.read_text())
+    existing_path = Path(sys.argv[4]) if len(sys.argv) > 4 else None
+    existing_posts = json.loads(existing_path.read_text()) if existing_path and existing_path.exists() else []
+    posted_platforms = {
+        row.get("platform")
+        for row in existing_posts
+        if row.get("video_id") == video.get("videoId") and row.get("status") == "posted"
+    }
     files = result.get("files") or {}
 
     posts = []
     for platform, (variant, publisher) in PUBLISHERS.items():
+        if platform in posted_platforms:
+            posts.append({"platform": platform, "status": "already_posted"})
+            continue
         account = accounts.get(platform)
         if not account:
             posts.append({"platform": platform, "status": "not_connected"})
