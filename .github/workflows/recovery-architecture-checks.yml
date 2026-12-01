@@ -37,10 +37,12 @@ jobs:
         run: python -m py_compile render/publish.py
       - name: Verify final platform scope and pause controls
         run: python -m unittest discover -s tests -p "test_publisher_scope.py"
-      - name: Validate migration structure
+      - name: Validate migration structure and SQLite behavior
         run: |
           python - <<'PY'
           from pathlib import Path
+          import sqlite3
+
           sql = Path("migrations/0003_scheduled_slots.sql").read_text()
           required = [
               "CREATE TABLE IF NOT EXISTS scheduled_slots",
@@ -55,5 +57,31 @@ jobs:
           missing = [item for item in required if item not in sql]
           if missing:
               raise SystemExit(f"Migration is missing required schema items: {missing}")
-          print("Schedule ledger migration structure verified.")
+          if "DROP TABLE" in sql.upper():
+              raise SystemExit("Schedule ledger migration must remain additive.")
+
+          db = sqlite3.connect(":memory:")
+          db.executescript(sql)
+          row = ("2026-12-01", 0, "queued", 0, "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z")
+          db.execute(
+              "INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+              row,
+          )
+          db.execute(
+              "INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(day, slot) DO NOTHING",
+              row,
+          )
+          count = db.execute("SELECT COUNT(*) FROM scheduled_slots").fetchone()[0]
+          if count != 1:
+              raise SystemExit("Schedule ledger date+slot uniqueness is not enforced.")
+          try:
+              db.execute(
+                  "INSERT INTO scheduled_slots (day, slot, status, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  ("2026-12-01", 4, "queued", 0, row[4], row[5]),
+              )
+          except sqlite3.IntegrityError:
+              pass
+          else:
+              raise SystemExit("Schedule ledger accepted an out-of-range slot.")
+          print("Schedule ledger migration syntax, additive behavior, uniqueness, and slot constraints verified.")
           PY
