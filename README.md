@@ -65,6 +65,12 @@ Repository variable:
 
 Never commit secret values or paste them into issues, PRs, or logs. Use a high-entropy random `TOKEN_ENCRYPTION_KEY`; changing it later makes existing encrypted social tokens unreadable unless accounts are reconnected.
 
+## Staging environment
+
+`wrangler.jsonc` defines a separate `staging` environment named `chess-video-automation-staging` and binds it to the staging D1 database. It sets `AUTO_APPROVE=false` and uses a separate public Worker URL. It does not inherit production D1.
+
+The staging Worker is not deployed by CI and has no production OAuth credentials copied into it. Before staging deployment, configure distinct `REVIEW_TOKEN` and `TOKEN_ENCRYPTION_KEY` secrets; add Facebook/Google OAuth credentials only if an approved staging OAuth test requires them. Apply `0003_scheduled_slots.sql` and `0004_schema_parity.sql` only after explicit staging-write approval. No staging resources are changed by this repository configuration alone.
+
 ## Database safety
 
 - `schema.sql` contains destructive table drops and is for **local initialization only**.
