@@ -26,9 +26,9 @@ jobs:
       slot: ${{ steps.slot.outputs.slot }}
       skip: ${{ steps.slot.outputs.skip }}
     steps:
+      # Use the workflow's selected ref so manual dispatches from this branch
+      # can resolve with the matching resolver script. Scheduled runs use main.
       - uses: actions/checkout@v4
-        with:
-          ref: main
 
       - uses: actions/setup-python@v5
         with:
