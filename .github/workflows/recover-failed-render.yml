@@ -1,6 +1,8 @@
 name: Recover failed scheduled videos
 
 on:
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_run:
     workflows:
       - Render chess videos
@@ -15,7 +17,7 @@ permissions:
 
 jobs:
   recover:
-    if: github.event.workflow_run.conclusion == 'failure'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Claim bounded failed schedule retries
