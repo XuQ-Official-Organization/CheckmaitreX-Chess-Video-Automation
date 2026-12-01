@@ -29,7 +29,7 @@ test("backup scheduler does not recover a slot beyond the recovery window", () =
 });
 
 test("backup scheduler preserves the Manila date for the 9 PM slot", () => {
-  const now = new Date("2026-12-02T13:30:00.000Z");
+  const now = new Date("2026-12-02T14:00:00.000Z");
   const candidates = candidateSchedules(now, 15);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0].slot, 2);
