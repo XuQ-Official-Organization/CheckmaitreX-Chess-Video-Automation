@@ -2,9 +2,10 @@ name: Render chess videos
 
 on:
   schedule:
-    - cron: "0 4 * * *"   # 12:00 PM Manila — Opening Feature
-    - cron: "0 10 * * *"  # 6:00 PM Manila — Human Decision
-    - cron: "0 13 * * *"  # 9:00 PM Manila — Board Turning Point
+    - cron: "0 22 * * *"  # 6:00 AM Manila — Opening Feature
+    - cron: "0 4 * * *"   # 12:00 PM Manila — Human Decision
+    - cron: "0 10 * * *"  # 6:00 PM Manila — Board Turning Point
+    - cron: "0 16 * * *"  # 12:00 AM Manila — Midnight Feature
   workflow_dispatch:
     inputs:
       day:
@@ -13,12 +14,13 @@ on:
         required: false
         default: ""
       slot:
-        description: "Slot: 0 Opening Feature, 1 Human Decision, 2 Board Turning Point"
+        description: "Slot: 0 6 AM, 1 noon, 2 6 PM, 3 midnight"
         type: choice
         options:
           - "0"
           - "1"
           - "2"
+          - "3"
         required: true
         default: "0"
 
