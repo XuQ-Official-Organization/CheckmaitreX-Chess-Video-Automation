@@ -117,7 +117,7 @@ jobs:
           fi
           echo "Worker status: $STATUS"
           if [ "$STATUS" = "already_published" ]; then
-            echo "Facebook already has this slot's video; no duplicate will be created."
+            echo "This schedule slot is already published; skipping duplicate rendering and publishing."
             echo "skip=already_published" >> "$GITHUB_OUTPUT"
             exit 0
           fi
