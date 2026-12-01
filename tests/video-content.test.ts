@@ -190,6 +190,31 @@ async function testShortNarrationGetsSpecificRepairInstructions() {
   assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
 }
 
+async function testOverlongChessLineFailsClosed() {
+  let calls = 0;
+  const env = {
+    AI: {
+      run: async () => {
+        calls += 1;
+        return { response: makePlan(Array.from({ length: 25 }, () => "e4")) };
+      },
+    },
+  } as unknown as Env;
+  let rejected = false;
+  try {
+    await generateContent(env, {
+      angle: ANGLES[0],
+      seed: "long line test",
+      recentTitles: [],
+      targetSeconds: 60,
+    });
+  } catch (error) {
+    rejected = String(error).includes("no more than 24 plies");
+  }
+  assert(rejected, "lines longer than 24 plies must be rejected");
+  assert(calls === 4, "the bounded retry count must be preserved");
+}
+
 async function testIllegalChessLineFailsClosed() {
   const env = {
     AI: {
@@ -241,6 +266,7 @@ async function main() {
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
   await testIllegalChessLineFailsClosed();
+  await testOverlongChessLineFailsClosed();
   console.log("Video content tests passed.");
 }
 
