@@ -52,7 +52,7 @@ This checklist is the source of truth for release readiness. A task is marked **
 - [ ] Configure the missing `META_APP_ID` Worker secret before Facebook OAuth reconnection is required.
 - [ ] Verify OAuth flows in staging without using production tokens.
 - [ ] Verify encrypted token refresh and credential failure handling in staging.
-- [ ] Review Worker auth boundaries, query-token exposure, and callback state handling before release.
+- [ ] Verify the new browser-session/API-token boundary tests in CI and exercise the clean-URL redirect in staging; OAuth callback state still needs staging verification.
 - [ ] Confirm GitHub `ENABLE_SCHEDULED_PUBLISHING` remains unset/false until final production activation approval.
 
 ## CI and test evidence
