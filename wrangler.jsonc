@@ -6,7 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
 
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "redact_query_string": true
   },
 
   // No Containers, no Durable Objects, no Workflows.
@@ -46,7 +47,10 @@
       "workers_dev": true,
       "compatibility_date": "2026-11-01",
       "compatibility_flags": ["nodejs_compat"],
-      "observability": { "enabled": true },
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true
+      },
       "d1_databases": [
         {
           "binding": "DB",

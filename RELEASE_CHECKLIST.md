@@ -33,9 +33,9 @@ This checklist is the source of truth for release readiness. A task is marked **
 | Production `scheduled_slots` | Missing | Apply migration `0003_scheduled_slots.sql` after explicit production approval. |
 | Production render-job uniqueness | Migration required | Current read-only duplicate audit found no duplicate day/slot pairs; migration `0004_schema_parity.sql` adds the unique index. |
 | Production post uniqueness | Verified read-only | Unique `(video_id, platform)` index exists; duplicate audit returned none. |
-| Staging D1 core tables | Partial | Videos and render jobs exist; social accounts, OAuth states, and posts are missing. |
-| Staging schema parity | Prepared, not applied | Migrations `0003` and `0004` are additive; tests reproduce the observed partial staging schema. |
-| Staging Worker | Configured in source only | Isolated Worker config uses staging D1 and `AUTO_APPROVE=false`; manual deploy workflow prepared. |
+| Staging D1 core tables | Migration applied | Additive migrations 0003 and 0004 completed successfully in staging run `46641134274`; verify the resulting schema during staging smoke tests. |
+| Staging schema parity | Applied; smoke verification pending | Migrations `0003` and `0004` completed successfully in staging run `46641134274`; migration parity tests passed. |
+| Staging Worker | Deployed; health verification blocked | Version `5e2373c5-a081-4312-a451-a822c07c930c` deployed to the staging URL with staging D1 and `AUTO_APPROVE=false`; immediate `/health` request returned 404. Workflow now retries for edge propagation. |
 | Production Worker | Not updated | Active deployment predates merged PR #21. |
 | Backup scheduler Worker | Not updated | Current deployed version predates the source fixes in this PR. |
 | Worker secrets | Partially verified by binding names only | Review token, encryption key, Google credentials and Meta app secret bindings exist. `META_APP_ID` is missing. Secret values were not read. |
@@ -44,8 +44,8 @@ This checklist is the source of truth for release readiness. A task is marked **
 ## Security and operational checks
 
 - [x] No secret values written to source, logs, or PR descriptions.
-- [x] No production or staging database writes performed during this work.
-- [x] No Worker deployment performed during this work.
+- [x] No production database writes or production deployments performed. Staging D1 migrations 0003/0004 were applied by the owner-approved staging workflow.
+- [x] No production Worker deployment performed. The owner-approved staging Worker deployment completed.
 - [x] No scheduled publishing activation performed.
 - [x] Production deployment workflow requires a typed approval phrase and both migration/deployment confirmations.
 - [x] Staging deployment workflow is manual and targets staging D1 only.
@@ -60,24 +60,26 @@ This checklist is the source of truth for release readiness. A task is marked **
 - [x] Schedule recovery architecture checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`.
 - [x] Full video architecture checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`, including staging Wrangler dry-run.
 - [x] Backup scheduler typecheck, date tests, and Wrangler bundle checks passed on commit `10506f0319ca71ae367fcef7ae65fd8ef9287e17`.
-- [ ] Final full-duration storytelling/render pipeline check must pass on the final PR head.
-- [ ] Re-run all required checks after PR #22 is merged to main.
-- [ ] Verify both deployment workflows are available on main after merge.
+- [x] Full-duration storytelling/render pipeline check passed in run `46639755831`, including animated rendering and output verification. Re-run after any subsequent renderer changes.
+- [x] PR #22 is merged to `main`; post-merge typecheck, migration parity, scheduler checks, and full-duration renderer verification passed in the recorded runs.
+- [x] Staging and gated production deployment workflows are present on `main`.
 
 ## Staging release gates
 
-- [ ] Owner explicitly approves running the staging deployment workflow.
-- [ ] Apply additive migrations to staging D1.
-- [ ] Deploy the isolated staging Worker.
-- [ ] Verify health, schedule registration, job creation, generation failure recording, render completion, and recovery claims.
+- [x] Owner approved the staging deployment workflow.
+- [x] Staging migrations 0003 and 0004 applied successfully in run `46641134274`.
+- [x] Staging Worker deployed successfully in run `46641134274`; health check still needs successful verification.
+- [ ] Verify `/health` after the propagation-retry workflow passes, then test schedule registration, job creation, generation failure recording, render completion, and recovery claims.
 - [ ] Verify review/connect pages and OAuth callback state handling.
 - [ ] Test Facebook and YouTube integrations with approved staging test accounts or a safe non-publishing test path.
+- [ ] Run the read-only staging smoke workflow to verify health, authenticated GET APIs, query-token rejection, and secure browser-session redirects.
+- [ ] Verify OAuth callback state handling with separate staging credentials and approved test accounts.
 - [ ] Verify retry/idempotency behavior without publishing duplicate content.
 - [ ] Record staging evidence and resolve all failures before production.
 
 ## Production release gates
 
-- [ ] Owner explicitly approves merging PR #22.
+- [x] PR #22 is merged to `main` (merge commit `1e50eb52b1a28fef2d20fac0f723d177a6624fe1`).
 - [ ] Owner explicitly approves production D1 migrations and Worker deployment using the gated production workflow.
 - [ ] Verify production Worker health and all expected D1 tables/indexes after migration.
 - [ ] Configure/verify `META_APP_ID` without exposing its value in chat or source.
@@ -90,4 +92,4 @@ This checklist is the source of truth for release readiness. A task is marked **
 
 ## Current release decision
 
-**Not production-ready yet.** Source fixes and CI coverage are being completed in PR #22. The remaining blockers are final full-duration CI, owner-approved merge, staging migration/deployment and integration tests, the missing Facebook app ID binding, production migration/Worker deployment, and separately approved scheduled-publishing activation.
+**Not production-ready yet.** PR #22 is merged; full-duration renderer verification passed; staging migrations and Worker deployment completed, but the staging health check returned 404 and needs a retry-verified pass. Remaining blockers include staging OAuth and end-to-end tests, missing production `META_APP_ID`, production YouTube token refresh, production migrations/Worker deployment, backup scheduler deployment, final security/monitoring verification, and separately approved scheduled-publishing activation.
