@@ -106,6 +106,32 @@ async function testRejectedResponseFeedsFeedbackIntoRetry() {
   assert(secondPrompt.includes("chess line rejected"), "the next prompt must include the actual validation feedback");
 }
 
+async function testShortNarrationGetsSpecificRepairInstructions() {
+  let calls = 0;
+  let retryPrompt = "";
+  const shortPlan = makePlan(["e4", "e5", "Nf3", "Nc6"]);
+  shortPlan.segments = shortPlan.segments.map((segment) => ({ ...segment, text: "A quiet move changes everything." }));
+  const env = {
+    AI: {
+      run: async (_model: unknown, options: unknown) => {
+        calls += 1;
+        const request = options as { messages: Array<{ role: string; content: string }> };
+        if (calls === 2) retryPrompt = request.messages.find((message) => message.role === "user")?.content ?? "";
+        return { response: calls === 1 ? shortPlan : makePlan(["e4", "e5", "Nf3", "Nc6"]) };
+      },
+    },
+  } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0],
+    seed: "test seed",
+    recentTitles: [],
+    targetSeconds: 60,
+  });
+  assert(result.attempts === 2, "the short narration should be regenerated on retry");
+  assert(retryPrompt.includes("add at least 80 words"), "retry must state the exact narration deficit");
+  assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
+}
+
 async function testIllegalChessLineFailsClosed() {
   const env = {
     AI: {
