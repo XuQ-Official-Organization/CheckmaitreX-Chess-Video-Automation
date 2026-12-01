@@ -6,16 +6,22 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 MANILA = ZoneInfo("Asia/Manila")
-SCHEDULES = {0: (12, 0), 1: (18, 0), 2: (21, 0)}
-KNOWN_CRONS = {"0 4 * * *", "0 10 * * *", "0 13 * * *"}
+# Slots are anchored to Manila calendar dates: 6 AM, noon, 6 PM, midnight.
+SCHEDULES = {
+    "0 22 * * *": (0, 6),
+    "0 4 * * *": (1, 12),
+    "0 10 * * *": (2, 18),
+    "0 16 * * *": (3, 0),
+}
+KNOWN_CRONS = set(SCHEDULES)
 RECOVERY_WINDOW = timedelta(hours=3, minutes=30)
 
 def resolve_slot(event_name: str, schedule: str, manual_slot: str, now: datetime, manual_day: str = "") -> tuple[int | None, str, str]:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     if event_name == "workflow_dispatch":
-        if manual_slot not in {"0", "1", "2"}:
-            raise ValueError("Manual dispatch requires slot 0, 1, or 2")
+        if manual_slot not in {"0", "1", "2", "3"}:
+            raise ValueError("Manual dispatch requires slot 0, 1, 2, or 3")
         selected_day = manual_day or now.astimezone(MANILA).date().isoformat()
         try:
             parsed_day = date.fromisoformat(selected_day)
@@ -29,19 +35,15 @@ def resolve_slot(event_name: str, schedule: str, manual_slot: str, now: datetime
     if schedule not in KNOWN_CRONS:
         raise ValueError(f"Unknown scheduled event: {schedule!r}")
     local_now = now.astimezone(MANILA)
-    candidates: list[tuple[datetime, int]] = []
-    for day_offset in (0, 1):
-        day = (local_now - timedelta(days=day_offset)).date()
-        for slot, (hour, minute) in SCHEDULES.items():
-            target = datetime(day.year, day.month, day.day, hour, minute, tzinfo=MANILA)
-            if target <= local_now:
-                candidates.append((target, slot))
-    if not candidates:
-        return None, "", "stale_schedule"
-    target, slot = max(candidates, key=lambda item: item[0])
+    slot, hour = SCHEDULES[schedule]
+    target_day = local_now.date()
+    target = datetime(target_day.year, target_day.month, target_day.day, hour, 0, tzinfo=MANILA)
+    if target > local_now:
+        target_day -= timedelta(days=1)
+        target = datetime(target_day.year, target_day.month, target_day.day, hour, 0, tzinfo=MANILA)
     if local_now - target > RECOVERY_WINDOW:
         return None, "", "stale_schedule"
-    return slot, target.date().isoformat(), ""
+    return slot, target_day.isoformat(), ""
 
 def main() -> None:
     parser = argparse.ArgumentParser()
@@ -54,11 +56,11 @@ def main() -> None:
     import os
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         if slot is not None:
-            output.write(f"slot={slot}\n")
-            output.write(f"day={day}\n")
+            output.write(f"slot={slot}\\n")
+            output.write(f"day={day}\\n")
             print(f"Resolved Manila schedule {day}, slot {slot}.")
         else:
-            output.write(f"skip={skip}\n")
+            output.write(f"skip={skip}\\n")
             print("No publishing slot is inside the recovery window; skipping safely.")
 
 if __name__ == "__main__":
