@@ -1,1 +1,94 @@
-# Checkma-tr-X-Chess-Videos-Automation
+# CheckmaîtreX Chess Video Automation
+
+Automated production pipeline for original, chess-focused storytelling videos under the CheckmaîtreX media brand.
+
+## Supported publishing platforms
+
+| Platform | Status | Behavior |
+|---|---|---|
+| Facebook Page | Required | Uploads the landscape video directly to the connected Page. |
+| YouTube channel | Required | Uploads the landscape video using a resumable upload. |
+| TikTok | Paused | Connection, token refresh, and publishing are disabled. |
+
+Instagram, Threads, and X are not part of this project.
+
+## Pipeline
+
+1. **Schedule resolution** — GitHub Actions resolves the due slot using Asia/Manila time and preserves the original schedule date.
+2. **Schedule ledger** — Cloudflare D1 records each date+slot and its lifecycle state.
+3. **AI story generation** — Workers AI creates the chess story, narration, and move sequence. Chess.js validates every SAN move. Invalid output is retried with targeted feedback; invalid/fallback content is not accepted.
+4. **Rendering** — GitHub Actions renders landscape and vertical video variants with narration and animation.
+5. **Quality checks** — The Worker rejects incomplete renders and checks dimensions, frame rate, audio, duration, and segment count before approval.
+6. **Publishing** — The runner uploads to Facebook and YouTube. Both platforms must confirm publication before the schedule slot is marked published.
+7. **Recovery** — A bounded recovery workflow reclaims failed or stale slots, preserves successful platform records, and retries only platforms not already confirmed.
+
+## Manila publishing schedule
+
+| Slot | Manila time | Story angle |
+|---:|---:|---|
+| 0 | 6:05 AM | Opening Feature |
+| 1 | 12:05 PM | Human Decision |
+| 2 | 6:05 PM | Board Turning Point |
+| 3 | 12:05 AM | Cinematic Aftermath |
+
+The schedule is defined in `.github/workflows/render.yml`. Keep the cron expressions and resolver mapping synchronized.
+
+## Architecture
+
+- **Cloudflare Worker:** API, AI generation, OAuth callbacks, token encryption/refresh, job lifecycle, and publishing ledger.
+- **Cloudflare D1:** videos, render jobs, social accounts, OAuth states, posts, and scheduled slots.
+- **Workers AI:** chess-story and narration generation.
+- **GitHub Actions:** scheduling, rendering, publishing, CI, and bounded recovery.
+- **Renderer:** Python, FFmpeg, Pillow, and chess validation.
+- **Video storage:** no R2 dependency. MP4 files are uploaded directly from the Actions runner; review artifacts are retained by GitHub Actions for 3 days. D1 stores video metadata, not the MP4 bytes.
+
+## Required configuration
+
+### Cloudflare Worker secrets
+
+- `REVIEW_TOKEN` — protects private API and review/connect pages.
+- `TOKEN_ENCRYPTION_KEY` — encrypts social account credentials.
+- `META_APP_ID` and `META_APP_SECRET` — Facebook OAuth.
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` — YouTube OAuth.
+
+TikTok credentials are not required while TikTok is paused.
+
+### GitHub Actions secrets
+
+- `WORKER_URL` — deployed Worker origin.
+- `API_TOKEN` — must match the Worker `REVIEW_TOKEN`.
+
+Cloudflare deployment credentials are only needed by the deployment workflow. Never commit secret values or paste them into issues, PRs, or logs.
+
+## Database safety
+
+- `schema.sql` contains destructive table drops and is for **local initialization only**.
+- `npm run db:init` and `npm run db:init:local` are local-only.
+- Remote schema changes must use reviewed additive migrations, for example `npm run db:migrate:remote`.
+- Do not run remote migrations or modify production D1 without explicit approval.
+
+## Verification
+
+The CI workflows cover:
+
+- TypeScript type checking and Worker/content tests.
+- Chess move legality and narration validation.
+- Manila schedule resolution, midnight handling, and manual dispatch.
+- Renderer QA and full-duration output variants.
+- Publisher syntax and the final Facebook/YouTube/TikTok platform scope.
+- Additive migration structure and recovery workflow wiring.
+
+Passing CI does not replace staging verification. Recovery concurrency, real OAuth refresh, Facebook/YouTube uploads, and post-publication reconciliation must be tested in staging before production release.
+
+## Release gates
+
+1. All required CI checks pass on the final PR head.
+2. Review the complete PR diff and additive D1 migration.
+3. Obtain explicit approval before staging writes and run staging integration tests.
+4. Connect and verify the Facebook Page and YouTube channel through their OAuth flows.
+5. Confirm Google/Meta app permissions and publishing limits for the intended schedule.
+6. Complete security review and verify recovery/idempotency behavior.
+7. Obtain separate explicit approval before merging, applying production migrations, changing production secrets/settings, or deploying.
+8. Verify health, scheduled runs, generated videos, platform post IDs/URLs, and recovery behavior after release.
+
+**Production is not considered released until all release gates have evidence.**
