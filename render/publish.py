@@ -185,7 +185,6 @@ def publish_youtube(account, video, path):
 
 PUBLISHERS = {
     "facebook": ("landscape", publish_facebook),
-    "tiktok": ("verticalShort", publish_tiktok),
     "youtube": ("landscape", publish_youtube),
 }
 
