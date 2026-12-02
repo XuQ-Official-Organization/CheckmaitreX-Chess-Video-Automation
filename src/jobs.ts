@@ -15,7 +15,7 @@ function dayIndex(day: string): number {
 
 /** The payload as stored in D1 — RenderPayload plus the fields the video row needs. */
 export interface StoredPayload extends RenderPayload {
-  contentSource: "llm";
+  contentSource: "llm" | "curated";
   seed: string;
 }
 
@@ -27,7 +27,7 @@ export interface StartJobResult {
 }
 
 function isValidVideoPayload(payload: StoredPayload): boolean {
-  return payload.contentSource === "llm"
+  return (payload.contentSource === "llm" || payload.contentSource === "curated")
     && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
     && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40
     && payload.segments.every((segment) =>
