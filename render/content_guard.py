@@ -109,7 +109,7 @@ def find_duplicate_content(candidate, recent_posts):
         move_score = _similarity(set(candidate_moves), set(prior_moves))
         same_line = bool(candidate_moves) and candidate_moves == prior_moves
 
-        if same_line and narration_overlap >= 0.68 and len(candidate_narration) >= 7:
+        if same_line and narration_overlap >= 0.58 and len(candidate_narration) >= 7:
             return f"same chess line and repeated narration ({narration_score:.2f}) with {prior['title']!r}"
         if narration_score >= 0.78 and (story_score >= 0.52 or move_score >= 0.50):
             return f"story/narration similarity ({story_score:.2f}/{narration_score:.2f}) with {prior['title']!r}"
