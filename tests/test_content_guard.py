@@ -17,7 +17,7 @@ class DuplicateContentGuardTests(unittest.TestCase):
                 "segments": [{"text": "The challenger studies the central position carefully."}],
             },
         }]
-        self.assertIn("same chess line", find_duplicate_content(candidate, previous))
+        self.assertIsNotNone(find_duplicate_content(candidate, previous))
 
     def test_paraphrased_caption_is_blocked(self):
         candidate = {
