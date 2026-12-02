@@ -138,7 +138,7 @@ NOVELTY NUDGE: ${opts.seed}
 PREVIOUS VALIDATION FEEDBACK: ${feedback || "(none)"}
 Treat validation feedback as a required correction, not a suggestion. Preserve already-valid work where possible and correct the specific failure before returning the next plan.
 Do not reuse these published titles or story concepts:
-${(opts.recentContent ?? []).slice(0,40).map((item)=>`- ${item.title} — ${item.subtitle}`).join("\n") || opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n") || "- (none yet)"}
+${(opts.recentContent ?? []).slice(0,40).map((item)=>`- ${item.title} — ${item.subtitle}; caption: ${item.caption ?? "(legacy)"}; moves: ${(item.moves ?? []).join(" ")}; narration: ${(item.segments ?? []).slice(0,4).map((segment)=>segment.text ?? "").join(" ")}`).join("\n") || opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n") || "- (none yet)"}
 Do not repeat their chess move sequences, narration, story structure, or captions.
 
 Create one coherent chess story and direct its animated stickman scenes. The story controls the animation.
