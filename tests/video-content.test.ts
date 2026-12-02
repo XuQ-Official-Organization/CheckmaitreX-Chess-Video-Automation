@@ -205,7 +205,7 @@ async function testModelOutageUsesUniqueValidatedFallback() {
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; throw new Error("3046: Request timeout"); } } } as unknown as Env;
   const result = await generateContent(env, { angle: ANGLES[0], seed: "timeout recovery edition 2026-12-02-2", recentTitles: [], recentContent: [], targetSeconds: 150 });
-  assert(calls === 4, "AI retries must remain bounded before fallback");
+  assert(calls === 2, "AI retries must remain bounded before fallback");
   assert(result.contentSource === "curated", "model outage must still produce a validated video payload");
   assert(validateLine(null, result.moves).ok, "fallback SAN must pass chess.js replay");
   assert(result.moves.length >= 20, "fallback must contain a complete playable training line");
