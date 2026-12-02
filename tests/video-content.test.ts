@@ -210,7 +210,7 @@ async function testModelOutageUsesUniqueValidatedFallback() {
   assert(validateLine(null, result.moves).ok, "fallback SAN must pass chess.js replay");
   assert(result.moves.length >= 20, "fallback must contain a complete playable training line");
   assert(result.segments.length === 20, "150-second fallback must contain 20 narration scenes");
-  const words = result.segments.reduce((total, segment) => total + segment.text.split(/\\s+/).filter(Boolean).length, 0);
+  const words = result.segments.reduce((total, segment) => total + segment.text.split(/\s+/).filter(Boolean).length, 0);
   assert(words >= 300 && words <= 405, "fallback narration must fit the configured 150-second target");
   assert(result.segments.every((segment) => Boolean(segment.fen)), "every fallback scene must carry a validated board position");
 }
