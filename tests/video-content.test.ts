@@ -229,7 +229,7 @@ async function testModelOutageUsesCuratedFallback() {
   assert(result.contentSource === "curated", "model outage must produce curated fallback content");
   assert(validateLine(null, result.moves).ok, "curated fallback chess sequence must be fully legal");
   assert(result.segments.length === 20, "150-second fallback must have twenty scenes");
-  const words = result.segments.reduce((sum, segment) => sum + segment.text.split(/\\s+/).filter(Boolean).length, 0);
+  const words = result.segments.reduce((sum, segment) => sum + segment.text.split(/\s+/).filter(Boolean).length, 0);
   assert(words >= 300 && words <= 405, "fallback narration must satisfy the 150-second word-count range");
 }
 
@@ -296,7 +296,8 @@ async function main() {
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
   await testIllegalChessLineFallsBackToValidatedCuratedContent();
-  await testOverlongChessLineUsesCuratedFallback();\n  await testModelOutageUsesCuratedFallback();
+  await testOverlongChessLineUsesCuratedFallback();
+  await testModelOutageUsesCuratedFallback();
   console.log("Video content tests passed.");
 }
 
