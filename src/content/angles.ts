@@ -96,5 +96,5 @@ const DIMENSIONS: Array<(n: number) => string> = [
 
 export function noveltySeed(dayIndex: number, slot: number): string {
   const n = Math.abs(dayIndex * 4 + slot);
-  return DIMENSIONS[n % DIMENSIONS.length](n);
+  return `${DIMENSIONS[n % DIMENSIONS.length](n)} Schedule edition ${dayIndex}-${slot}.`;
 }
