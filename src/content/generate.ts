@@ -340,6 +340,16 @@ async function repairIllegalChessLine(
 
 const FALLBACK_THEMES = ["central control", "king safety", "piece coordination", "pawn structure", "tempo", "space and development", "defensive patience", "active piece play", "endgame planning", "calculated risk", "initiative", "positional balance"] as const;
 const FALLBACK_ADJECTIVES = ["Quiet", "Measured", "Patient", "Dynamic", "Careful", "Decisive", "Resilient", "Balanced", "Tactical", "Strategic", "Resourceful", "Focused"] as const;
+const FALLBACK_THEME_LINES = [
+  "This position tests {theme}.",
+  "The next decision develops {theme}.",
+  "Both sides must weigh {theme}.",
+  "The board now highlights {theme}.",
+  "This choice changes the balance around {theme}.",
+  "The study returns to {theme}.",
+  "The next phase will test {theme}.",
+  "Each side must account for {theme}.",
+] as const;
 const FALLBACK_OPENERS = [
 "A strong opening creates options rather than forcing an immediate result.",
 "Good development gives each piece a useful role in the position.",
@@ -400,7 +410,8 @@ function buildCuratedFallback(opts: GenerateOptions, variant: number): Generated
   const segments: NarrationSegment[] = [];
   for (let index = 0; index < minSegments; index += 1) {
     const openerIndex = stableHash(variantSeed + "|opener|" + index) % FALLBACK_OPENERS.length;
-    const text = FALLBACK_OPENERS[openerIndex] + " The next choice tests " + theme + ".";
+    const themeLine = FALLBACK_THEME_LINES[stableHash(variantSeed + "|theme|" + index) % FALLBACK_THEME_LINES.length].replace("{theme}", theme);
+    const text = FALLBACK_OPENERS[openerIndex] + " " + themeLine;
     const moveIndex = Math.round((index / Math.max(1, minSegments - 1)) * line.moves.length);
     const stage = normalizeStage({
       actors: [{ id: "hero", x: 0.32, pose: index % 4 === 0 ? "lean" : "stand", arms: index % 3 === 0 ? "point" : "down", motion: "still", face: "right" }, { id: "rival", x: 0.68, pose: index % 5 === 0 ? "sit" : "stand", arms: "chin", motion: "still", face: "left" }],
