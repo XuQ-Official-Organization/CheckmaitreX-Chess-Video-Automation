@@ -1,4 +1,5 @@
 import { generateContent } from "../src/content/generate.js";
+import { findDuplicateContent } from "../src/content/duplicate.js";
 import { validateLine } from "../src/content/validate.js";
 import { ANGLES, pickAngle } from "../src/content/angles.js";
 import type { Env } from "../src/types.js";
@@ -263,6 +264,25 @@ async function testTargetedChessRepairUsesLegalMovesAndPreservesPrefix() {
   assert(prompts[1].includes("Nc6") && prompts[1].includes('"e4","e5","Nf3"'), "repair prompt must include legal choices and immutable prefix");
 }
 
+
+function testParaphrasedStoryIsRejected() {
+  const candidate = {
+    title: "A champion learns patience",
+    subtitle: "The turning point in a quiet game",
+    caption: "A champion discovers patience when a quiet positional choice changes the entire contest.",
+    moves: ["d4", "d5", "c4", "e6"],
+    segments: [{ text: "The champion waits for the right moment. A small positional weakness becomes the key to the game." }],
+  };
+  const recent = [{
+    title: "Patience decides the match",
+    subtitle: "One weakness changes everything",
+    caption: "Patience changes the contest when a positional weakness becomes the turning point.",
+    moves: ["d4", "d5", "c4", "e6"],
+    segments: [{ text: "The champion waits for the correct moment. A small weakness in the position decides the game." }],
+  }];
+  assert(Boolean(findDuplicateContent(candidate, recent)), "paraphrased story content must be blocked");
+}
+
 function testFixedWeeklyEditorialProgramme() {
   const expected = [["2026-11-30","chess-chronicles"],["2026-12-01","chess-psychology"],["2026-12-02","chess-legends"],["2026-12-03","chess-mysteries"],["2026-12-04","chess-universe"],["2026-12-05","chronicles-special"],["2026-12-06","chess-spotlight"]] as const;
   for (const [day, id] of expected) {
@@ -280,6 +300,7 @@ function testFixedWeeklyEditorialProgramme() {
 }
 async function main() {
   testFixedWeeklyEditorialProgramme();
+  testParaphrasedStoryIsRejected();
   testValidationFeedbackIncludesEveryLegalMove();
   await testTargetedChessRepairUsesLegalMovesAndPreservesPrefix();
   await testStructuredResponseObject();
