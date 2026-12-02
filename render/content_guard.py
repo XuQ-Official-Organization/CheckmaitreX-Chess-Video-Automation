@@ -27,6 +27,12 @@ def _similarity(left, right):
     return len(left & right) / len(left | right)
 
 
+def _overlap(left, right):
+    if not left or not right:
+        return 0.0
+    return len(left & right) / min(len(left), len(right))
+
+
 def _payload(row):
     raw = row.get("content_payload")
     if isinstance(raw, str):
@@ -97,12 +103,13 @@ def find_duplicate_content(candidate, recent_posts):
 
         prior_narration = _tokens(_narration(prior))
         narration_score = _similarity(candidate_narration, prior_narration)
+        narration_overlap = _overlap(candidate_narration, prior_narration)
         story_score = _similarity(candidate_story, _tokens(_story_text(prior)))
         prior_moves = _moves(prior)
         move_score = _similarity(set(candidate_moves), set(prior_moves))
         same_line = bool(candidate_moves) and candidate_moves == prior_moves
 
-        if same_line and narration_score >= 0.65:
+        if same_line and narration_overlap >= 0.68 and len(candidate_narration) >= 7:
             return f"same chess line and repeated narration ({narration_score:.2f}) with {prior['title']!r}"
         if narration_score >= 0.78 and (story_score >= 0.52 or move_score >= 0.50):
             return f"story/narration similarity ({story_score:.2f}/{narration_score:.2f}) with {prior['title']!r}"
