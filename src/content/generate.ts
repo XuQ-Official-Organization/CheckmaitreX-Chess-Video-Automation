@@ -27,7 +27,7 @@ export interface GeneratedContent {
   segments: NarrationSegment[];
   startFen: string | null;
   moves: string[];
-  contentSource: "llm";
+  contentSource: "llm" | "curated";
   attempts: number;
 }
 export interface GenerateOptions {
@@ -330,6 +330,80 @@ async function repairIllegalChessLine(
   }
 }
 
+const CURATED_MOVES = [
+  "e4","e5","Nf3","Nc6","Bb5","a6","Ba4","Nf6","O-O","Be7",
+  "Re1","b5","Bb3","d6","c3","O-O","h3","Nb8","d4","Nbd7",
+  "Nbd2","Bb7","Bc2","Re8",
+] as const;
+
+const CURATED_SCENES = [
+  ["A chess game reveals more than a sequence of tactics.","It shows how patience shapes each decision."],
+  ["Both players begin by claiming useful central space.","Those early choices influence every later plan."],
+  ["The first knight develops and supports the center.","Development matters because active pieces work together."],
+  ["Black answers in kind and protects the central balance.","Neither side should rush before the position is ready."],
+  ["The bishop pins attention toward the opposing king.","A familiar idea can still create difficult questions."],
+  ["A pawn move challenges the bishop and gains room.","The retreat keeps the piece active without forcing matters."],
+  ["The second bishop settles on a useful diagonal.","Small improvements prepare the pieces for coordinated play."],
+  ["Black develops a knight and increases central control.","The position remains balanced, but its plans are changing."],
+  ["White castles and places the king beyond the center.","King safety allows the rooks to join the struggle."],
+  ["The opposing bishop develops while keeping the position flexible.","Both sides finish important opening tasks before expanding."],
+  ["A rook takes the open file and supports the center.","The quiet move connects pieces instead of seeking instant drama."],
+  ["Black gains queenside space and asks the bishop a question.","Every pawn advance creates opportunities as well as weaknesses."],
+  ["The bishop returns to a strong diagonal near the center.","Its influence can matter even when it makes no capture."],
+  ["A pawn supports the center and opens a development route.","The position rewards preparation more than premature attacks."],
+  ["White reinforces the middle before choosing a larger plan.","Central stability gives the pieces room to coordinate."],
+  ["Black castles too, bringing the king to safety.","With both kings secure, the middlegame plans become clearer."],
+  ["A quiet pawn move gives the king extra breathing room.","It also asks Black to decide how to continue."],
+  ["The knight retreats to a stable and useful square.","A temporary step backward can improve the whole position."],
+  ["White advances in the center and opens new lines.","The change in pawn structure gives both sides fresh decisions."],
+  ["Black develops another piece and contests central influence.","The game remains a lesson in timing and coordination."],
+];
+
+function curatedFallback(opts: GenerateOptions, attempts: number): GeneratedContent {
+  const validation = validateLine(null, [...CURATED_MOVES]);
+  if (!validation.ok || !validation.positions) {
+    throw new Error("Internal curated chess line failed validation; refusing to create a video.");
+  }
+  const targetSeconds = Math.round(opts.targetSeconds);
+  const segmentCount = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.ceil(targetSeconds / 7.5)));
+  const hash = [...opts.seed].reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
+  const suffix = hash.toString(36).toUpperCase().slice(0, 5);
+  const title = `A Quiet Chess Lesson ${suffix}`;
+  const cast: StoryCharacter[] = [
+    { id: "hero", color: "#f6821f", height: 1 },
+    { id: "rival", color: "#4a9eda", height: 1.05 },
+  ];
+  const segments: NarrationSegment[] = Array.from({ length: segmentCount }, (_, index) => {
+    const moveIndex = Math.round((index / Math.max(1, segmentCount - 1)) * CURATED_MOVES.length);
+    const pair = CURATED_SCENES[index % CURATED_SCENES.length];
+    const environment = ENVIRONMENTS[index % ENVIRONMENTS.length];
+    const shot = SHOTS[index % SHOTS.length];
+    return {
+      moveIndex,
+      text: pair.join(" "),
+      fen: validation.positions![moveIndex],
+      actors: [
+        { id: "hero", x: 0.3, pose: index % 3 === 0 ? "lean" : "stand", arms: index % 2 === 0 ? "point" : "chin", motion: "still", face: "right" },
+        { id: "rival", x: 0.7, pose: "stand", arms: "down", motion: "still", face: "left" },
+      ],
+      props: ["board", "table"],
+      environment,
+      camera: { shot, focus: index % 2 === 0 ? 0.4 : 0.6 },
+    };
+  });
+  return {
+    title,
+    subtitle: "A carefully checked illustrative opening and a lesson in patient development",
+    topicKey: slugify(title),
+    cast,
+    segments,
+    startFen: null,
+    moves: [...CURATED_MOVES],
+    contentSource: "curated",
+    attempts,
+  };
+}
+
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
   const targetSeconds=Math.round(opts.targetSeconds);
   if(!Number.isFinite(targetSeconds)||targetSeconds<60||targetSeconds>300){
@@ -397,5 +471,6 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
       contentSource:"llm",attempts:attempt+1};
   }
   console.error(`generate: failed after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  throw new Error(`AI video content generation failed quality validation after ${MAX_ATTEMPTS} attempts: ${feedback}`);
+  console.error("generate: AI attempts exhausted; using locally validated curated chess content", feedback);
+  return curatedFallback(safeOpts, MAX_ATTEMPTS);
 }

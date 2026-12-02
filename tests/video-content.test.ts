@@ -189,7 +189,7 @@ async function testShortNarrationGetsSpecificRepairInstructions() {
   assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
 }
 
-async function testOverlongChessLineFailsClosed() {
+async function testOverlongChessLineUsesCuratedFallback() {
   let calls = 0;
   const env = {
     AI: {
@@ -199,39 +199,38 @@ async function testOverlongChessLineFailsClosed() {
       },
     },
   } as unknown as Env;
-  let rejected = false;
-  try {
-    await generateContent(env, {
-      angle: ANGLES[0],
-      seed: "long line test",
-      recentTitles: [],
-      targetSeconds: 60,
-    });
-  } catch (error) {
-    rejected = String(error).includes("no more than 24 plies");
-  }
-  assert(rejected, "lines longer than 24 plies must be rejected");
+  const result = await generateContent(env, {
+    angle: ANGLES[0], seed: "long line test", recentTitles: [], targetSeconds: 60,
+  });
+  assert(result.contentSource === "curated", "overlong AI lines must fall back to curated content");
+  assert(validateLine(result.startFen, result.moves).ok, "fallback line must be legal");
   assert(calls === 4, "the bounded retry count must be preserved");
 }
 
-async function testIllegalChessLineFailsClosed() {
+async function testIllegalChessLineFallsBackToValidatedCuratedContent() {
   const env = {
-    AI: {
-      run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }),
-    },
+    AI: { run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }) },
   } as unknown as Env;
-  let rejected = false;
-  try {
-    await generateContent(env, {
-      angle: ANGLES[0],
-      seed: "test seed",
-      recentTitles: [],
-      targetSeconds: 60,
-    });
-  } catch (error) {
-    rejected = String(error).includes("failed quality validation");
-  }
-  assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
+  const result = await generateContent(env, {
+    angle: ANGLES[0], seed: "test seed", recentTitles: [], targetSeconds: 60,
+  });
+  assert(result.contentSource === "curated", "illegal AI chess lines must use curated fallback");
+  assert(validateLine(result.startFen, result.moves).ok, "fallback moves must all be legal");
+  assert(result.segments.length >= 8, "fallback must include enough narration scenes");
+}
+
+async function testModelOutageUsesCuratedFallback() {
+  let calls = 0;
+  const env = { AI: { run: async () => { calls += 1; throw new Error("3046: Request timeout"); } } } as unknown as Env;
+  const result = await generateContent(env, {
+    angle: ANGLES[0], seed: "timeout recovery", recentTitles: [], targetSeconds: 150,
+  });
+  assert(calls === 4, "AI retries must remain bounded");
+  assert(result.contentSource === "curated", "model outage must produce curated fallback content");
+  assert(validateLine(null, result.moves).ok, "curated fallback chess sequence must be fully legal");
+  assert(result.segments.length === 20, "150-second fallback must have twenty scenes");
+  const words = result.segments.reduce((sum, segment) => sum + segment.text.split(/\s+/).filter(Boolean).length, 0);
+  assert(words >= 300 && words <= 405, "fallback narration must satisfy the 150-second word-count range");
 }
 
 function testValidationFeedbackIncludesEveryLegalMove() {
@@ -296,8 +295,9 @@ async function main() {
   await testStringResponseShape();
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
-  await testIllegalChessLineFailsClosed();
-  await testOverlongChessLineFailsClosed();
+  await testIllegalChessLineFallsBackToValidatedCuratedContent();
+  await testOverlongChessLineUsesCuratedFallback();
+  await testModelOutageUsesCuratedFallback();
   console.log("Video content tests passed.");
 }
 
