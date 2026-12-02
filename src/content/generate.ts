@@ -471,5 +471,6 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
       contentSource:"llm",attempts:attempt+1};
   }
   console.error(`generate: failed after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  console.error("generate: AI attempts exhausted; using locally validated curated chess content", feedback);\n  return curatedFallback(safeOpts, MAX_ATTEMPTS);
+  console.error("generate: AI attempts exhausted; using locally validated curated chess content", feedback);
+  return curatedFallback(safeOpts, MAX_ATTEMPTS);
 }
