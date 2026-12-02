@@ -192,23 +192,27 @@ async function testShortNarrationGetsSpecificRepairInstructions() {
   assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
 }
 
-async function testGenerationFailsClosedAfterRepeatedInvalidContent() {
+async function testInvalidAiOutputUsesValidatedCuratedFallback() {
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; return { response: makePlan(Array.from({ length: 25 }, () => "e4")) }; } } } as unknown as Env;
-  let rejected = false;
-  try { await generateContent(env, { angle: ANGLES[0], seed: "invalid line", recentTitles: [], recentContent: [], targetSeconds: 60 }); }
-  catch (error) { rejected = String(error).includes("no content was created"); }
-  assert(rejected, "invalid AI output must fail closed rather than reuse fixed fallback content");
-  assert(calls === 4, "AI attempts must remain bounded");
+  const result = await generateContent(env, { angle: ANGLES[0], seed: "invalid line edition 2026-12-02-2", recentTitles: [], recentContent: [], targetSeconds: 60 });
+  assert(calls === 4, "AI attempts must remain bounded before fallback");
+  assert(result.contentSource === "curated", "invalid AI output must fall back to curated original content");
+  assert(validateLine(null, result.moves).ok, "curated fallback chess moves must all be legal");
+  assert(result.segments.length >= 8, "curated fallback must include enough scenes for video rendering");
 }
-async function testModelOutageFailsClosed() {
+async function testModelOutageUsesUniqueValidatedFallback() {
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; throw new Error("3046: Request timeout"); } } } as unknown as Env;
-  let rejected = false;
-  try { await generateContent(env, { angle: ANGLES[0], seed: "timeout recovery", recentTitles: [], recentContent: [], targetSeconds: 150 }); }
-  catch (error) { rejected = String(error).includes("no content was created"); }
-  assert(calls === 4, "AI retries must remain bounded");
-  assert(rejected, "model outage must not publish a repeated curated script");
+  const result = await generateContent(env, { angle: ANGLES[0], seed: "timeout recovery edition 2026-12-02-2", recentTitles: [], recentContent: [], targetSeconds: 150 });
+  assert(calls === 4, "AI retries must remain bounded before fallback");
+  assert(result.contentSource === "curated", "model outage must still produce a validated video payload");
+  assert(validateLine(null, result.moves).ok, "fallback SAN must pass chess.js replay");
+  assert(result.moves.length >= 20, "fallback must contain a complete playable training line");
+  assert(result.segments.length === 20, "150-second fallback must contain 20 narration scenes");
+  const words = result.segments.reduce((total, segment) => total + segment.text.split(/\\s+/).filter(Boolean).length, 0);
+  assert(words >= 300 && words <= 405, "fallback narration must fit the configured 150-second target");
+  assert(result.segments.every((segment) => Boolean(segment.fen)), "every fallback scene must carry a validated board position");
 }
 async function testDuplicateNarrationAndMovesAreRejected() {
   const plan = makePlan(["e4", "e5", "Nf3", "Nc6"]);
@@ -219,11 +223,10 @@ async function testDuplicateNarrationAndMovesAreRejected() {
     moves: ["e4", "e5", "Nf3", "Nc6"], segments: plan.segments.map((segment) => ({ text: segment.text })) }];
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; return { response: plan }; } } } as unknown as Env;
-  let rejected = false;
-  try { await generateContent(env, { angle: ANGLES[0], seed: "duplicate test", recentTitles: [], recentContent: recent, targetSeconds: 60 }); }
-  catch (error) { rejected = String(error).includes("duplicate content rejected"); }
-  assert(rejected, "changing title, subtitle and caption must not bypass duplicate narration/move detection");
-  assert(calls === 4, "duplicate content must be retried only within the configured bound");
+  const result = await generateContent(env, { angle: ANGLES[0], seed: "duplicate test edition 2026-12-02-2", recentTitles: [], recentContent: recent, targetSeconds: 60 });
+  assert(result.contentSource === "curated", "a repeated AI story must be replaced by a different curated study");
+  assert(Boolean(findDuplicateContent({ title: result.title, subtitle: result.subtitle, caption: result.caption, moves: result.moves, segments: result.segments }, recent)) === false, "curated fallback must pass the cross-run duplicate guard");
+  assert(calls === 4, "duplicate AI content must be retried only within the configured bound");
 }
 
 function testValidationFeedbackIncludesEveryLegalMove() {
@@ -308,8 +311,8 @@ async function main() {
   await testStringResponseShape();
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
-  await testGenerationFailsClosedAfterRepeatedInvalidContent();
-  await testModelOutageFailsClosed();
+  await testInvalidAiOutputUsesValidatedCuratedFallback();
+  await testModelOutageUsesUniqueValidatedFallback();
   await testDuplicateNarrationAndMovesAreRejected();
   console.log("Video content tests passed.");
 }
