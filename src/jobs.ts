@@ -125,7 +125,13 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
   const seed = noveltySeed(dayIndex(day), slot);
 
   const recent = await env.DB.prepare(
-    `SELECT v.title, v.subtitle, r.payload FROM videos v LEFT JOIN render_jobs r ON r.id = v.id ORDER BY v.created_at DESC LIMIT 100`,
+    `SELECT title, subtitle, payload FROM (
+       SELECT r.title, r.subtitle, r.payload, r.created_at FROM render_jobs r
+       WHERE r.status IN ('pending', 'done')
+       UNION ALL
+       SELECT v.title, v.subtitle, NULL AS payload, v.created_at FROM videos v
+       WHERE NOT EXISTS (SELECT 1 FROM render_jobs r WHERE r.id = v.id)
+     ) ORDER BY created_at DESC LIMIT 100`,
   ).all<{ title: string; subtitle: string; payload: string | null }>();
   const recentContent: ContentSnapshot[] = (recent.results ?? []).map((row) => {
     let saved: Record<string, unknown> = {};
@@ -228,8 +234,14 @@ export async function completeJob(
     throw new Error("Refusing to complete a legacy fallback or incomplete video payload.");
   }
   const recentRows = await env.DB.prepare(
-    `SELECT v.title, v.subtitle, r.payload FROM videos v LEFT JOIN render_jobs r ON r.id = v.id WHERE v.id != ? ORDER BY v.created_at DESC LIMIT 100`,
-  ).bind(jobId).all<{ title: string; subtitle: string; payload: string | null }>();
+    `SELECT title, subtitle, payload FROM (
+       SELECT r.title, r.subtitle, r.payload, r.created_at FROM render_jobs r
+       WHERE r.id != ? AND r.status IN ('pending', 'done')
+       UNION ALL
+       SELECT v.title, v.subtitle, NULL AS payload, v.created_at FROM videos v
+       WHERE v.id != ? AND NOT EXISTS (SELECT 1 FROM render_jobs r WHERE r.id = v.id)
+     ) ORDER BY created_at DESC LIMIT 100`,
+  ).bind(jobId, jobId).all<{ title: string; subtitle: string; payload: string | null }>();
   const priorContent: ContentSnapshot[] = (recentRows.results ?? []).map((row) => {
     let saved: Record<string, unknown> = {};
     try { saved = row.payload ? JSON.parse(row.payload) as Record<string, unknown> : {}; } catch { /* legacy video */ }
