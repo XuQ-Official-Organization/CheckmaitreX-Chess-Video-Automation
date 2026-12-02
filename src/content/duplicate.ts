@@ -68,7 +68,7 @@ export function findDuplicateContent(candidate: ContentSnapshot, recent: Content
       && candidateMoves.length === priorMoves.length
       && candidateMoves.every((move, index) => move === priorMoves[index]);
 
-    if (sameLine && narrationOverlap >= 0.68 && candidateNarration.size >= 7) {
+    if (sameLine && narrationOverlap >= 0.58 && candidateNarration.size >= 7) {
       return `same chess line and repeated narration (${narrationScore.toFixed(2)}) as "${prior.title}"`;
     }
     if (narrationScore >= 0.78 && (storyScore >= 0.52 || moveScore >= 0.50)) {
