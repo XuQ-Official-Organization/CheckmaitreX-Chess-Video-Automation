@@ -17,11 +17,19 @@ function normalizeText(value: string): string {
 function wordSet(value: string): Set<string> {
   return new Set(normalizeText(value).split(" ").filter((word) => word.length > 2 && !STOPWORDS.has(word)));
 }
-function jaccard(a: Set<string>, b: Set<string>): number {
-  if (!a.size || !b.size) return 0;
+function intersectionSize(a: Set<string>, b: Set<string>): number {
   let common = 0;
   for (const word of a) if (b.has(word)) common += 1;
+  return common;
+}
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  const common = intersectionSize(a, b);
   return common / (a.size + b.size - common);
+}
+function overlapCoefficient(a: Set<string>, b: Set<string>): number {
+  if (!a.size || !b.size) return 0;
+  return intersectionSize(a, b) / Math.min(a.size, b.size);
 }
 function narration(item: ContentSnapshot): string {
   return (item.segments ?? []).map((segment) => segment.text ?? "").join(" ");
@@ -50,7 +58,9 @@ export function findDuplicateContent(candidate: ContentSnapshot, recent: Content
       return `caption similarity ${captionScore.toFixed(2)} with "${prior.title}"`;
     }
 
-    const narrationScore = jaccard(candidateNarration, wordSet(narration(prior)));
+    const priorNarration = wordSet(narration(prior));
+    const narrationScore = jaccard(candidateNarration, priorNarration);
+    const narrationOverlap = overlapCoefficient(candidateNarration, priorNarration);
     const storyScore = jaccard(candidateStory, wordSet(storyText(prior)));
     const priorMoves = moves(prior);
     const moveScore = jaccard(new Set(candidateMoves), new Set(priorMoves));
@@ -58,7 +68,7 @@ export function findDuplicateContent(candidate: ContentSnapshot, recent: Content
       && candidateMoves.length === priorMoves.length
       && candidateMoves.every((move, index) => move === priorMoves[index]);
 
-    if (sameLine && narrationScore >= 0.65) {
+    if (sameLine && narrationOverlap >= 0.68 && candidateNarration.size >= 7) {
       return `same chess line and repeated narration (${narrationScore.toFixed(2)}) as "${prior.title}"`;
     }
     if (narrationScore >= 0.78 && (storyScore >= 0.52 || moveScore >= 0.50)) {
