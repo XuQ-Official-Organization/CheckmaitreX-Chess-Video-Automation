@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import requests
+from content_guard import find_duplicate_content
 
 GRAPH = "https://graph.facebook.com/v27.0"
 TIKTOK = "https://open.tiktokapis.com/v2"
@@ -20,7 +21,8 @@ TIKTOK_CHUNK = 10 * 1024 * 1024
 
 
 def caption(video):
-    return f"{video['title']}\n\n{video['subtitle']}\n\n#chess #chessvideo #AIgenerated"
+    story_caption = video.get("caption") or video.get("subtitle") or ""
+    return f"{video['title']}\n\n{story_caption}\n\n#chess #chessvideo #AIgenerated"
 
 
 def fail(message):
@@ -199,6 +201,9 @@ def main():
     video = json.loads(video_path.read_text())
     existing_path = Path(sys.argv[4]) if len(sys.argv) > 4 else None
     existing_posts = json.loads(existing_path.read_text()) if existing_path and existing_path.exists() else []
+    duplicate = find_duplicate_content(video, existing_posts)
+    if duplicate:
+        fail(f"Duplicate content blocked before social publishing: {duplicate}")
     posted_platforms = {
         row.get("platform")
         for row in existing_posts

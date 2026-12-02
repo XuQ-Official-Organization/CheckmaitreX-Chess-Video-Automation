@@ -219,7 +219,9 @@ export default {
       if (path === "/posts" && method === "GET") {
         if (!authorized(request, env, url)) return unauthorized();
         const rows = await env.DB.prepare(
-          "SELECT * FROM posts ORDER BY created_at DESC LIMIT 100",
+          `SELECT p.*, v.title AS video_title, v.subtitle AS video_subtitle, r.payload AS content_payload
+           FROM posts p LEFT JOIN videos v ON v.id = p.video_id
+           LEFT JOIN render_jobs r ON r.id = p.video_id ORDER BY p.created_at DESC LIMIT 100`,
         ).all();
         return json(rows.results ?? []);
       }

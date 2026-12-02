@@ -22,6 +22,7 @@ function makePlan(moves: string[]) {
   return {
     title: "The Quiet Center",
     subtitle: "A test of patience and position",
+    caption: "A distinct story about patience, pressure, and a changing chess position.",
     startFen: null,
     moves,
     cast: [
@@ -64,6 +65,7 @@ async function testStructuredResponseObject() {
   assert(result.segments[7].fen !== result.segments[0].fen, "board position must progress");
   assert(Boolean(captured?.response_format), "Workers AI JSON schema mode must be requested");
   const schema = (captured?.response_format as { json_schema?: { properties?: Record<string, { type?: unknown; maxItems?: number }> } })?.json_schema;
+  assert(schema?.properties?.caption?.type === "string", "the model must return a dedicated social caption");
   assert(schema?.properties?.startFen?.type === "null", "generated games must use the standard starting position");
   assert(schema?.properties?.moves?.maxItems === 24, "the generated SAN line must remain bounded");
 }
@@ -189,48 +191,38 @@ async function testShortNarrationGetsSpecificRepairInstructions() {
   assert(retryPrompt.includes("do not add filler"), "retry must require meaningful expansion");
 }
 
-async function testOverlongChessLineUsesCuratedFallback() {
+async function testGenerationFailsClosedAfterRepeatedInvalidContent() {
   let calls = 0;
-  const env = {
-    AI: {
-      run: async () => {
-        calls += 1;
-        return { response: makePlan(Array.from({ length: 25 }, () => "e4")) };
-      },
-    },
-  } as unknown as Env;
-  const result = await generateContent(env, {
-    angle: ANGLES[0], seed: "long line test", recentTitles: [], targetSeconds: 60,
-  });
-  assert(result.contentSource === "curated", "overlong AI lines must fall back to curated content");
-  assert(validateLine(result.startFen, result.moves).ok, "fallback line must be legal");
-  assert(calls === 4, "the bounded retry count must be preserved");
+  const env = { AI: { run: async () => { calls += 1; return { response: makePlan(Array.from({ length: 25 }, () => "e4")) }; } } } as unknown as Env;
+  let rejected = false;
+  try { await generateContent(env, { angle: ANGLES[0], seed: "invalid line", recentTitles: [], recentContent: [], targetSeconds: 60 }); }
+  catch (error) { rejected = String(error).includes("no content was created"); }
+  assert(rejected, "invalid AI output must fail closed rather than reuse fixed fallback content");
+  assert(calls === 4, "AI attempts must remain bounded");
 }
-
-async function testIllegalChessLineFallsBackToValidatedCuratedContent() {
-  const env = {
-    AI: { run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }) },
-  } as unknown as Env;
-  const result = await generateContent(env, {
-    angle: ANGLES[0], seed: "test seed", recentTitles: [], targetSeconds: 60,
-  });
-  assert(result.contentSource === "curated", "illegal AI chess lines must use curated fallback");
-  assert(validateLine(result.startFen, result.moves).ok, "fallback moves must all be legal");
-  assert(result.segments.length >= 8, "fallback must include enough narration scenes");
-}
-
-async function testModelOutageUsesCuratedFallback() {
+async function testModelOutageFailsClosed() {
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; throw new Error("3046: Request timeout"); } } } as unknown as Env;
-  const result = await generateContent(env, {
-    angle: ANGLES[0], seed: "timeout recovery", recentTitles: [], targetSeconds: 150,
-  });
+  let rejected = false;
+  try { await generateContent(env, { angle: ANGLES[0], seed: "timeout recovery", recentTitles: [], recentContent: [], targetSeconds: 150 }); }
+  catch (error) { rejected = String(error).includes("no content was created"); }
   assert(calls === 4, "AI retries must remain bounded");
-  assert(result.contentSource === "curated", "model outage must produce curated fallback content");
-  assert(validateLine(null, result.moves).ok, "curated fallback chess sequence must be fully legal");
-  assert(result.segments.length === 20, "150-second fallback must have twenty scenes");
-  const words = result.segments.reduce((sum, segment) => sum + segment.text.split(/\s+/).filter(Boolean).length, 0);
-  assert(words >= 300 && words <= 405, "fallback narration must satisfy the 150-second word-count range");
+  assert(rejected, "model outage must not publish a repeated curated script");
+}
+async function testDuplicateNarrationAndMovesAreRejected() {
+  const plan = makePlan(["e4", "e5", "Nf3", "Nc6"]);
+  plan.title = "A completely different headline";
+  plan.subtitle = "A newly worded subtitle";
+  plan.caption = "A fresh sounding caption that still describes the same repeated story.";
+  const recent = [{ title: "Earlier story", subtitle: "Earlier subtitle", caption: "An older caption",
+    moves: ["e4", "e5", "Nf3", "Nc6"], segments: plan.segments.map((segment) => ({ text: segment.text })) }];
+  let calls = 0;
+  const env = { AI: { run: async () => { calls += 1; return { response: plan }; } } } as unknown as Env;
+  let rejected = false;
+  try { await generateContent(env, { angle: ANGLES[0], seed: "duplicate test", recentTitles: [], recentContent: recent, targetSeconds: 60 }); }
+  catch (error) { rejected = String(error).includes("duplicate content rejected"); }
+  assert(rejected, "changing title, subtitle and caption must not bypass duplicate narration/move detection");
+  assert(calls === 4, "duplicate content must be retried only within the configured bound");
 }
 
 function testValidationFeedbackIncludesEveryLegalMove() {
@@ -295,9 +287,9 @@ async function main() {
   await testStringResponseShape();
   await testOpenAIChatCompletionResponseShape();
   await testRejectedResponseFeedsFeedbackIntoRetry();
-  await testIllegalChessLineFallsBackToValidatedCuratedContent();
-  await testOverlongChessLineUsesCuratedFallback();
-  await testModelOutageUsesCuratedFallback();
+  await testGenerationFailsClosedAfterRepeatedInvalidContent();
+  await testModelOutageFailsClosed();
+  await testDuplicateNarrationAndMovesAreRejected();
   console.log("Video content tests passed.");
 }
 

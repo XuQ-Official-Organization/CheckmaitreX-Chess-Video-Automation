@@ -55,6 +55,7 @@ export interface RenderPayload {
   jobId: string;
   title: string;
   subtitle: string;
+  caption: string;
   brand: string;
   startFen: string | null;
   moves: string[];

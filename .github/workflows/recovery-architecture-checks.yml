@@ -35,6 +35,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Test duplicate content and caption publishing guard
+        run: PYTHONPATH=. python tests/test_content_guard.py
       - name: Test Manila schedule resolver and recovery dates
         run: python -m unittest discover -s tests -p "test_resolve_render_slot.py"
       - name: Validate publishing module syntax

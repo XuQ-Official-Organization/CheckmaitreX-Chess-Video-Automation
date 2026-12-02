@@ -2,6 +2,7 @@ import type { Env, RenderPayload, RenderResult, RenderSegment } from "./types";
 
 import { pickAngle, noveltySeed } from "./content/angles";
 import { generateContent } from "./content/generate";
+import { findDuplicateContent, type ContentSnapshot } from "./content/duplicate";
 import { isValidScheduleSlot } from "./schedule";
 
 /** Manila is UTC+8, with no daylight saving. */
@@ -27,7 +28,8 @@ export interface StartJobResult {
 }
 
 function isValidVideoPayload(payload: StoredPayload): boolean {
-  return (payload.contentSource === "llm" || payload.contentSource === "curated")
+  return payload.contentSource === "llm"
+    && typeof payload.caption === "string" && payload.caption.trim().length >= 30
     && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
     && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40
     && payload.segments.every((segment) =>
@@ -122,9 +124,18 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
   const angle = pickAngle(day, slot);
   const seed = noveltySeed(dayIndex(day), slot);
 
-  const recent = await env.DB.prepare("SELECT title FROM videos ORDER BY created_at DESC LIMIT 40")
-    .all<{ title: string }>();
-  const recentTitles = (recent.results ?? []).map((row) => row.title);
+  const recent = await env.DB.prepare(
+    `SELECT v.title, v.subtitle, r.payload FROM videos v LEFT JOIN render_jobs r ON r.id = v.id ORDER BY v.created_at DESC LIMIT 100`,
+  ).all<{ title: string; subtitle: string; payload: string | null }>();
+  const recentContent: ContentSnapshot[] = (recent.results ?? []).map((row) => {
+    let saved: Record<string, unknown> = {};
+    try { saved = row.payload ? JSON.parse(row.payload) as Record<string, unknown> : {}; } catch { /* legacy video */ }
+    return { title: row.title, subtitle: row.subtitle,
+      caption: typeof saved.caption === "string" ? saved.caption : `${row.title} ${row.subtitle}`,
+      moves: Array.isArray(saved.moves) ? saved.moves.filter((move): move is string => typeof move === "string") : [],
+      segments: Array.isArray(saved.segments) ? saved.segments as Array<{ text?: string }> : [] };
+  });
+  const recentTitles = recentContent.map((row) => row.title);
 
   await env.DB.prepare(
     "UPDATE scheduled_slots SET status = 'generating', attempts = attempts + CASE WHEN status = 'dispatching' THEN 0 ELSE 1 END, last_error = NULL, updated_at = ? WHERE day = ? AND slot = ?",
@@ -136,6 +147,7 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
       angle,
       seed,
       recentTitles,
+      recentContent,
       targetSeconds: Number(env.TARGET_DURATION_SEC) || 150,
     });
   } catch (error) {
@@ -153,6 +165,7 @@ export async function startJob(env: Env, slot: number, scheduledDay?: string): P
     jobId,
     title: content.title,
     subtitle: content.subtitle,
+    caption: content.caption,
     brand: env.BRAND_NAME,
     startFen: content.startFen,
     moves: content.moves,
@@ -214,6 +227,20 @@ export async function completeJob(
   if (!isValidVideoPayload(payload)) {
     throw new Error("Refusing to complete a legacy fallback or incomplete video payload.");
   }
+  const recentRows = await env.DB.prepare(
+    `SELECT v.title, v.subtitle, r.payload FROM videos v LEFT JOIN render_jobs r ON r.id = v.id WHERE v.id != ? ORDER BY v.created_at DESC LIMIT 100`,
+  ).bind(jobId).all<{ title: string; subtitle: string; payload: string | null }>();
+  const priorContent: ContentSnapshot[] = (recentRows.results ?? []).map((row) => {
+    let saved: Record<string, unknown> = {};
+    try { saved = row.payload ? JSON.parse(row.payload) as Record<string, unknown> : {}; } catch { /* legacy video */ }
+    return { title: row.title, subtitle: row.subtitle,
+      caption: typeof saved.caption === "string" ? saved.caption : `${row.title} ${row.subtitle}`,
+      moves: Array.isArray(saved.moves) ? saved.moves.filter((move): move is string => typeof move === "string") : [],
+      segments: Array.isArray(saved.segments) ? saved.segments as Array<{ text?: string }> : [] };
+  });
+  const duplicate = findDuplicateContent(payload, priorContent);
+  if (duplicate) throw new Error(`Duplicate content blocked before video approval/publication: ${duplicate}`);
+
   const qa = result.quality;
   const expectedSegments = Array.isArray(payload.segments) ? payload.segments.length : 0;
   const validQa = qa?.status === "PASS"
