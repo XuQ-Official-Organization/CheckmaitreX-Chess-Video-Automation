@@ -47,9 +47,12 @@ class RenderWorkflowWiringTests(unittest.TestCase):
         self.assertIn("if: needs.resolve.outputs.slot != '' && github.ref == 'refs/heads/main'", self.workflow)
         self.assertNotIn("vars.ENABLE_SCHEDULED_PUBLISHING", self.workflow)
 
-    def test_recovery_remains_paused_until_activation(self):
+    def test_recovery_runs_for_failed_scheduled_slots_without_optional_gate(self):
         recovery = RECOVERY_WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn("vars.ENABLE_SCHEDULED_PUBLISHING == 'true'", recovery)
+        self.assertNotIn("vars.ENABLE_SCHEDULED_PUBLISHING", recovery)
+        self.assertIn("github.event.workflow_run.conclusion != 'success'", recovery)
+        self.assertIn('POST "$WORKER_URL/api/recovery/claim"', recovery)
+        self.assertIn('gh workflow run render.yml', recovery)
 
     def test_concurrency_uses_original_day_and_slot(self):
         self.assertIn("group: render-slot-${{ needs.resolve.outputs.day }}-${{ needs.resolve.outputs.slot }}", self.workflow)

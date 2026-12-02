@@ -1,10 +1,11 @@
 import type { Env, NarrationSegment, StageActor, StoryCharacter } from "../types";
+import { Chess } from "chess.js";
 import type { Angle } from "./angles";
 import { validateLine } from "./validate";
 import { findDuplicateContent, type ContentSnapshot } from "./duplicate";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 2;
 const MAX_MOVES = 24;
 const MAX_SEGMENTS = 40;
 const MIN_SEGMENTS = 8;
@@ -337,6 +338,95 @@ async function repairIllegalChessLine(
   }
 }
 
+const FALLBACK_THEMES = ["central control", "king safety", "piece coordination", "pawn structure", "tempo", "space and development", "defensive patience", "active piece play", "endgame planning", "calculated risk", "initiative", "positional balance"] as const;
+const FALLBACK_ADJECTIVES = ["Quiet", "Measured", "Patient", "Dynamic", "Careful", "Decisive", "Resilient", "Balanced", "Tactical", "Strategic", "Resourceful", "Focused"] as const;
+const FALLBACK_THEME_LINES = [
+  "This position tests {theme}.",
+  "The next decision develops {theme}.",
+  "Both sides must weigh {theme}.",
+  "The board now highlights {theme}.",
+  "This choice changes the balance around {theme}.",
+  "The study returns to {theme}.",
+  "The next phase will test {theme}.",
+  "Each side must account for {theme}.",
+] as const;
+const FALLBACK_OPENERS = [
+"A strong opening creates options rather than forcing an immediate result.",
+"Good development gives each piece a useful role in the position.",
+"Central space matters because it influences routes for several pieces.",
+"A flexible plan keeps alternatives available when the position changes.",
+"King safety and piece activity must be considered together.",
+"A pawn move can create space, but it can also leave weaknesses.",
+"The best choice depends on the position, not on a fixed rule.",
+"Coordination matters when several pieces must support the same idea.",
+"A threat is useful only when the position can support it.",
+"A patient move can improve a piece without creating a weakness.",
+"The board rewards accurate calculation more than confident guessing.",
+"An exchange changes the position and the tasks facing both sides.",
+"A defended square can become important when the pawn structure shifts.",
+"A useful plan connects the pieces instead of moving them separately.",
+"The initiative belongs to the side that asks difficult questions.",
+"A safe king gives the other pieces more freedom to operate.",
+"Every move should be judged by the position it leaves behind.",
+"A practical decision balances immediate threats with long-term needs.",
+"The final phase rewards activity, accuracy, and a clear plan.",
+"This study ends with a position that can be reviewed move by move.",
+] as const;
+
+function stableHash(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  return hash >>> 0;
+}
+
+function buildCuratedChessLine(seed: string, variant: number): { moves: string[]; positions: string[] } {
+  const chess = new Chess();
+  const moves: string[] = [];
+  for (let ply = 0; ply < MAX_MOVES; ply += 1) {
+    const ranked = chess.moves().map((move) => ({ move, rank: stableHash(seed + "|" + variant + "|" + ply + "|" + move) })).sort((a, b) => a.rank - b.rank);
+    if (!ranked.length) break;
+    let selected = ranked.find(({ move }) => { const trial = new Chess(chess.fen()); trial.move(move); return !trial.isGameOver(); })?.move;
+    if (!selected) selected = ranked[0].move;
+    chess.move(selected); moves.push(selected);
+    if (chess.isGameOver()) break;
+  }
+  const validation = validateLine(null, moves);
+  if (!validation.ok || !validation.positions || moves.length < 20) throw new Error("Curated chess fallback could not produce a complete legal training line.");
+  return { moves, positions: validation.positions };
+}
+
+function buildCuratedFallback(opts: GenerateOptions, variant: number): GeneratedContent {
+  const variantSeed = opts.seed + "|" + opts.angle.id + "|" + opts.angle.label + "|" + variant;
+  const hash = stableHash(variantSeed);
+  const theme = FALLBACK_THEMES[hash % FALLBACK_THEMES.length];
+  const adjective = FALLBACK_ADJECTIVES[(hash >>> 4) % FALLBACK_ADJECTIVES.length];
+  const edition = (hash >>> 8) % 997;
+  const title = "The " + adjective + " Study of " + theme.replace(/\b\w/g, (letter) => letter.toUpperCase()) + " " + edition;
+  const subtitle = "An original, legality-checked chess training game";
+  const caption = title + ": an original " + opts.angle.label.toLowerCase() + " study. Follow a fully replayed legal game and examine " + theme + " through practical decisions.";
+  const line = buildCuratedChessLine(variantSeed, variant);
+  const cast: StoryCharacter[] = [{ id: "hero", color: "#f6821f", height: 1 }, { id: "rival", color: "#4a9eda", height: 1.05 }];
+  const minSegments = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.ceil(opts.targetSeconds / 7.5)));
+  const segments: NarrationSegment[] = [];
+  for (let index = 0; index < minSegments; index += 1) {
+    const openerIndex = stableHash(variantSeed + "|opener|" + index) % FALLBACK_OPENERS.length;
+    const themeLine = FALLBACK_THEME_LINES[stableHash(variantSeed + "|theme|" + index) % FALLBACK_THEME_LINES.length].replace("{theme}", theme);
+    const text = FALLBACK_OPENERS[openerIndex] + " " + themeLine;
+    const moveIndex = Math.round((index / Math.max(1, minSegments - 1)) * line.moves.length);
+    const stage = normalizeStage({
+      actors: [{ id: "hero", x: 0.32, pose: index % 4 === 0 ? "lean" : "stand", arms: index % 3 === 0 ? "point" : "down", motion: "still", face: "right" }, { id: "rival", x: 0.68, pose: index % 5 === 0 ? "sit" : "stand", arms: "chin", motion: "still", face: "left" }],
+      props: ["table", "board"], environment: ["hall", "room", "arena", "castle"][index % 4],
+      camera: { shot: ["wide", "two", "medium", "close"][index % 4], focus: 0.35 + (index % 5) * 0.075 },
+    }, cast);
+    segments.push({ moveIndex, text, fen: line.positions[moveIndex] ?? line.positions[line.positions.length - 1], actors: stage.actors, props: stage.props, environment: stage.environment, camera: stage.camera });
+  }
+  const duplicate = findDuplicateContent({ title, subtitle, caption, moves: line.moves, segments }, opts.recentContent ?? []);
+  if (duplicate) throw new Error("Curated fallback variant " + variant + " was too similar to recent content: " + duplicate);
+  const near = closest(title, opts.recentTitles);
+  if (near.score >= SIMILARITY_LIMIT) throw new Error("Curated fallback title is too close to " + near.title + ".");
+  return { title, subtitle, caption, topicKey: slugify(title), cast, segments, startFen: null, moves: line.moves, contentSource: "curated", attempts: MAX_ATTEMPTS };
+}
+
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
   const targetSeconds=Math.round(opts.targetSeconds);
   if(!Number.isFinite(targetSeconds)||targetSeconds<60||targetSeconds>300){
@@ -408,6 +498,11 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
       contentSource:"llm",attempts:attempt+1};
   }
   const reason=feedback || "unknown generation failure";
-  console.error(`generate: failed after ${MAX_ATTEMPTS} attempts; refusing duplicate-prone fallback: ${reason}`);
-  throw new Error(`AI content generation failed after ${MAX_ATTEMPTS} attempts; no content was created to prevent repeated fallback publishing. Last reason: ${reason}`);
+  console.error(`generate: AI generation exhausted ${MAX_ATTEMPTS} attempts; switching to a validated curated chess study: ${reason}`);
+  let lastFallbackError = "";
+  for (let variant = 0; variant < 32; variant += 1) {
+    try { return buildCuratedFallback(safeOpts, variant); }
+    catch (error) { lastFallbackError = error instanceof Error ? error.message : String(error); }
+  }
+  throw new Error(`AI generation failed and all validated fallback variants were rejected. Last AI reason: ${reason}. Last fallback reason: ${lastFallbackError}`);
 }

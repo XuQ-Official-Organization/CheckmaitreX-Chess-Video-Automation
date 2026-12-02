@@ -28,7 +28,7 @@ export interface StartJobResult {
 }
 
 function isValidVideoPayload(payload: StoredPayload): boolean {
-  return payload.contentSource === "llm"
+  return (payload.contentSource === "llm" || payload.contentSource === "curated")
     && typeof payload.caption === "string" && payload.caption.trim().length >= 30
     && Array.isArray(payload.moves) && payload.moves.length >= 4 && payload.moves.length <= 40
     && Array.isArray(payload.segments) && payload.segments.length >= 8 && payload.segments.length <= 40

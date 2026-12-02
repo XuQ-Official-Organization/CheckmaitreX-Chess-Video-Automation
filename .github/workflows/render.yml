@@ -109,8 +109,22 @@ jobs:
           SCHEDULED_DAY: ${{ needs.resolve.outputs.day }}
         run: |
           set -euo pipefail
-          curl --fail-with-body -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT&day=$SCHEDULED_DAY" \
-            -H "x-api-token: $API_TOKEN" -o job.json
+          if ! HTTP_STATUS=$(curl -sS -X POST "$WORKER_URL/api/jobs?slot=$SLOT&day=$SCHEDULED_DAY" \
+            -H "x-api-token: $API_TOKEN" -o job.json -w "%{http_code}"); then
+            echo "Could not reach the Worker while requesting a render job." >&2
+            if [ -f job.json ]; then cat job.json >&2; fi
+            exit 1
+          fi
+          echo "Worker HTTP status: $HTTP_STATUS"
+          if [[ ! "$HTTP_STATUS" =~ ^2[0-9][0-9]$ ]]; then
+            echo "Worker request failed with HTTP $HTTP_STATUS:" >&2
+            if jq -e . job.json >/dev/null 2>&1; then
+              jq . job.json >&2
+            else
+              cat job.json >&2
+            fi
+            exit 1
+          fi
           STATUS=$(jq -r '.status // empty' job.json)
           if [ -z "$STATUS" ]; then
             echo "Worker did not return a valid job status" >&2
