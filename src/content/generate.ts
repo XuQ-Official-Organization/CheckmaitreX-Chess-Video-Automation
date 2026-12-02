@@ -362,7 +362,6 @@ const FALLBACK_OPENERS = [
 "The final phase rewards activity, accuracy, and a clear plan.",
 "This study ends with a position that can be reviewed move by move.",
 ] as const;
-const FALLBACK_FOLLOWUPS = ["The next decision must respect the new position.", "Both sides still have choices, so the plan remains flexible.", "No single principle replaces careful calculation.", "The position should be checked again after every exchange.", "A legal move is only the beginning of a good decision.", "The lesson is to compare plans before committing.", "Small improvements can matter more than immediate activity.", "The board gives evidence; the player must interpret it."] as const;
 
 function stableHash(value: string): number {
   let hash = 2166136261;
@@ -400,9 +399,8 @@ function buildCuratedFallback(opts: GenerateOptions, variant: number): Generated
   const minSegments = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.ceil(opts.targetSeconds / 7.5)));
   const segments: NarrationSegment[] = [];
   for (let index = 0; index < minSegments; index += 1) {
-    const openerIndex = (index + (hash % FALLBACK_OPENERS.length)) % FALLBACK_OPENERS.length;
-    const followIndex = (index * 3 + (hash >>> 12)) % FALLBACK_FOLLOWUPS.length;
-    const text = FALLBACK_OPENERS[openerIndex] + " " + FALLBACK_FOLLOWUPS[followIndex];
+    const openerIndex = stableHash(variantSeed + "|opener|" + index) % FALLBACK_OPENERS.length;
+    const text = FALLBACK_OPENERS[openerIndex] + " The next choice tests " + theme + ".";
     const moveIndex = Math.round((index / Math.max(1, minSegments - 1)) * line.moves.length);
     const stage = normalizeStage({
       actors: [{ id: "hero", x: 0.32, pose: index % 4 === 0 ? "lean" : "stand", arms: index % 3 === 0 ? "point" : "down", motion: "still", face: "right" }, { id: "rival", x: 0.68, pose: index % 5 === 0 ? "sit" : "stand", arms: "chin", motion: "still", face: "left" }],
