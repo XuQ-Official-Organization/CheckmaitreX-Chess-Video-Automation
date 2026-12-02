@@ -5,7 +5,7 @@ import { validateLine } from "./validate";
 import { findDuplicateContent, type ContentSnapshot } from "./duplicate";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const MAX_ATTEMPTS = 4;
+const MAX_ATTEMPTS = 2;
 const MAX_MOVES = 24;
 const MAX_SEGMENTS = 40;
 const MIN_SEGMENTS = 8;
