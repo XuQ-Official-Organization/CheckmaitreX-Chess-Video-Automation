@@ -41,7 +41,9 @@ jobs:
           python-version: "3.12"
 
       - name: Test Manila slot resolver
-        run: PYTHONPATH=. python3 tests/test_resolve_render_slot.py
+        run: |
+          PYTHONPATH=. python3 tests/test_resolve_render_slot.py
+          PYTHONPATH=. python3 tests/test_content_guard.py
 
       - name: Resolve slot
         id: slot
@@ -130,7 +132,7 @@ jobs:
           echo "skip=" >> "$GITHUB_OUTPUT"
           jq '.payload' job.json > payload.json
           jq -r '.jobId' job.json > job_id
-          jq '{videoId: .jobId, title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
+          jq '{videoId: .jobId, title: .payload.title, subtitle: .payload.subtitle, caption: .payload.caption, moves: .payload.moves, segments: .payload.segments}' job.json > video.json
 
       - name: Render
         if: steps.job.outputs.skip == ''

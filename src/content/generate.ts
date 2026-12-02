@@ -1,6 +1,7 @@
 import type { Env, NarrationSegment, StageActor, StoryCharacter } from "../types";
 import type { Angle } from "./angles";
 import { validateLine } from "./validate";
+import { findDuplicateContent, type ContentSnapshot } from "./duplicate";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_ATTEMPTS = 4;
@@ -22,6 +23,7 @@ const SHOTS = ["wide", "two", "medium", "group", "close"] as const;
 export interface GeneratedContent {
   title: string;
   subtitle: string;
+  caption: string;
   topicKey: string;
   cast: StoryCharacter[];
   segments: NarrationSegment[];
@@ -34,9 +36,10 @@ export interface GenerateOptions {
   angle: Angle;
   seed: string;
   recentTitles: string[];
+  recentContent?: ContentSnapshot[];
   targetSeconds: number;
 }
-interface RawPlan { title?: unknown; subtitle?: unknown; cast?: unknown; startFen?: unknown; moves?: unknown; segments?: unknown; }
+interface RawPlan { title?: unknown; subtitle?: unknown; caption?: unknown; cast?: unknown; startFen?: unknown; moves?: unknown; segments?: unknown; }
 
 const STOPWORDS = new Set([
   "the","a","an","and","or","of","in","on","to","for","with","is","are","how",
@@ -134,8 +137,9 @@ ${opts.angle.direction}
 NOVELTY NUDGE: ${opts.seed}
 PREVIOUS VALIDATION FEEDBACK: ${feedback || "(none)"}
 Treat validation feedback as a required correction, not a suggestion. Preserve already-valid work where possible and correct the specific failure before returning the next plan.
-Do not reuse these published titles:
-${opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n")||"- (none yet)"}
+Do not reuse these published titles or story concepts:
+${(opts.recentContent ?? []).slice(0,40).map((item)=>`- ${item.title} — ${item.subtitle}`).join("\n") || opts.recentTitles.slice(0,40).map((t)=>`- ${t}`).join("\n") || "- (none yet)"}
+Do not repeat their chess move sequences, narration, story structure, or captions.
 
 Create one coherent chess story and direct its animated stickman scenes. The story controls the animation.
 First define a CAST of 1-6 reusable characters. Each character has a unique stable id, a hex color, and a relative height. Reuse those ids in every segment; never change identity colors/heights mid-story.
@@ -148,6 +152,7 @@ Return ONLY JSON:
 {
  "title":"specific title, max 60 chars",
  "subtitle":"max 90 chars",
+ "caption":"a distinct 1-2 sentence social caption, max 240 chars",
  "startFen":null,
  "moves":["e4","e5","Nf3","Nc6"],
  "cast":[{"id":"hero","color":"#f6821f","height":1.0},{"id":"rival","color":"#4a9eda","height":1.05}],
@@ -164,6 +169,7 @@ Rules:
 - Total narration: ${minWords} to ${maxWords} words. Aim close to ${targetWords} words (about 2.35 words/second) for approximately ${opts.targetSeconds} seconds. Do not aim for the minimum.
 - Distribute narration evenly across segments. Each segment should contain two complete, natural spoken sentences with enough detail to explain the story and chess idea; do not use short filler sentences.
 - First segment hooks immediately. No welcome or video introduction.
+- Write a specific, truthful social caption that summarizes this story and is distinct from previous captions. Do not use generic filler.
 - 1-3 actors and 0-3 props per segment. Actor ids must exist in cast.
 - Vary scenes, environments, camera shots, actions and staging according to the story.
 - Match visible actions to narration; no unrelated props or arbitrary scene changes.
@@ -177,6 +183,7 @@ const RESPONSE_SCHEMA = {
   properties: {
     title: { type: "string", minLength: 8, maxLength: 60 },
     subtitle: { type: "string", maxLength: 90 },
+    caption: { type: "string", minLength: 30, maxLength: 240 },
     startFen: { type: "null" },
     moves: { type: "array", minItems: 4, maxItems: MAX_MOVES, items: { type: "string" } },
     cast: {
@@ -212,7 +219,7 @@ const RESPONSE_SCHEMA = {
       }
     }
   },
-  required: ["title", "subtitle", "startFen", "moves", "cast", "segments"]
+  required: ["title", "subtitle", "caption", "startFen", "moves", "cast", "segments"]
 };
 
 function parseStructuredValue(value: unknown): RawPlan | null {
@@ -330,80 +337,6 @@ async function repairIllegalChessLine(
   }
 }
 
-const CURATED_MOVES = [
-  "e4","e5","Nf3","Nc6","Bb5","a6","Ba4","Nf6","O-O","Be7",
-  "Re1","b5","Bb3","d6","c3","O-O","h3","Nb8","d4","Nbd7",
-  "Nbd2","Bb7","Bc2","Re8",
-] as const;
-
-const CURATED_SCENES = [
-  ["A chess game reveals more than a sequence of tactics.","It shows how patience shapes each decision."],
-  ["Both players begin by claiming useful central space.","Those early choices influence every later plan."],
-  ["The first knight develops and supports the center.","Development matters because active pieces work together."],
-  ["Black answers in kind and protects the central balance.","Neither side should rush before the position is ready."],
-  ["The bishop pins attention toward the opposing king.","A familiar idea can still create difficult questions."],
-  ["A pawn move challenges the bishop and gains room.","The retreat keeps the piece active without forcing matters."],
-  ["The second bishop settles on a useful diagonal.","Small improvements prepare the pieces for coordinated play."],
-  ["Black develops a knight and increases central control.","The position remains balanced, but its plans are changing."],
-  ["White castles and places the king beyond the center.","King safety allows the rooks to join the struggle."],
-  ["The opposing bishop develops while keeping the position flexible.","Both sides finish important opening tasks before expanding."],
-  ["A rook takes the open file and supports the center.","The quiet move connects pieces instead of seeking instant drama."],
-  ["Black gains queenside space and asks the bishop a question.","Every pawn advance creates opportunities as well as weaknesses."],
-  ["The bishop returns to a strong diagonal near the center.","Its influence can matter even when it makes no capture."],
-  ["A pawn supports the center and opens a development route.","The position rewards preparation more than premature attacks."],
-  ["White reinforces the middle before choosing a larger plan.","Central stability gives the pieces room to coordinate."],
-  ["Black castles too, bringing the king to safety.","With both kings secure, the middlegame plans become clearer."],
-  ["A quiet pawn move gives the king extra breathing room.","It also asks Black to decide how to continue."],
-  ["The knight retreats to a stable and useful square.","A temporary step backward can improve the whole position."],
-  ["White advances in the center and opens new lines.","The change in pawn structure gives both sides fresh decisions."],
-  ["Black develops another piece and contests central influence.","The game remains a lesson in timing and coordination."],
-];
-
-function curatedFallback(opts: GenerateOptions, attempts: number): GeneratedContent {
-  const validation = validateLine(null, [...CURATED_MOVES]);
-  if (!validation.ok || !validation.positions) {
-    throw new Error("Internal curated chess line failed validation; refusing to create a video.");
-  }
-  const targetSeconds = Math.round(opts.targetSeconds);
-  const segmentCount = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.ceil(targetSeconds / 7.5)));
-  const hash = [...opts.seed].reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
-  const suffix = hash.toString(36).toUpperCase().slice(0, 5);
-  const title = `A Quiet Chess Lesson ${suffix}`;
-  const cast: StoryCharacter[] = [
-    { id: "hero", color: "#f6821f", height: 1 },
-    { id: "rival", color: "#4a9eda", height: 1.05 },
-  ];
-  const segments: NarrationSegment[] = Array.from({ length: segmentCount }, (_, index) => {
-    const moveIndex = Math.round((index / Math.max(1, segmentCount - 1)) * CURATED_MOVES.length);
-    const pair = CURATED_SCENES[index % CURATED_SCENES.length];
-    const environment = ENVIRONMENTS[index % ENVIRONMENTS.length];
-    const shot = SHOTS[index % SHOTS.length];
-    return {
-      moveIndex,
-      text: pair.join(" "),
-      fen: validation.positions![moveIndex],
-      actors: [
-        { id: "hero", x: 0.3, pose: index % 3 === 0 ? "lean" : "stand", arms: index % 2 === 0 ? "point" : "chin", motion: "still", face: "right" },
-        { id: "rival", x: 0.7, pose: "stand", arms: "down", motion: "still", face: "left" },
-      ],
-      props: ["board", "table"],
-      environment,
-      camera: { shot, focus: index % 2 === 0 ? 0.4 : 0.6 },
-    };
-  });
-  return {
-    title,
-    subtitle: "A carefully checked illustrative opening and a lesson in patient development",
-    topicKey: slugify(title),
-    cast,
-    segments,
-    startFen: null,
-    moves: [...CURATED_MOVES],
-    contentSource: "curated",
-    attempts,
-  };
-}
-
 export async function generateContent(env:Env,opts:GenerateOptions):Promise<GeneratedContent> {
   const targetSeconds=Math.round(opts.targetSeconds);
   if(!Number.isFinite(targetSeconds)||targetSeconds<60||targetSeconds>300){
@@ -467,10 +400,14 @@ export async function generateContent(env:Env,opts:GenerateOptions):Promise<Gene
     });
     if(invalidSentenceCount>=0){feedback=`segment ${invalidSentenceCount+1} must contain 1-2 complete spoken sentences`;continue;}
     const subtitle=typeof raw.subtitle==="string"?raw.subtitle.trim().slice(0,90):"";
-    return {title,subtitle,topicKey:slugify(title),cast,segments,startFen,moves,
+    const caption=typeof raw.caption==="string"?raw.caption.trim().replace(/\s+/g," ").slice(0,240):"";
+    if(caption.length<30){feedback="caption missing or too short; write a specific social caption";continue;}
+    const duplicate=findDuplicateContent({title,subtitle,caption,moves,segments},opts.recentContent??[]);
+    if(duplicate){feedback=`duplicate content rejected: ${duplicate}`;continue;}
+    return {title,subtitle,caption,topicKey:slugify(title),cast,segments,startFen,moves,
       contentSource:"llm",attempts:attempt+1};
   }
-  console.error(`generate: failed after ${MAX_ATTEMPTS} attempts — last reason: ${feedback}`);
-  console.error("generate: AI attempts exhausted; using locally validated curated chess content", feedback);
-  return curatedFallback(safeOpts, MAX_ATTEMPTS);
+  const reason=feedback || "unknown generation failure";
+  console.error(`generate: failed after ${MAX_ATTEMPTS} attempts; refusing duplicate-prone fallback: ${reason}`);
+  throw new Error(`AI content generation failed after ${MAX_ATTEMPTS} attempts; no content was created to prevent repeated fallback publishing. Last reason: ${reason}`);
 }
