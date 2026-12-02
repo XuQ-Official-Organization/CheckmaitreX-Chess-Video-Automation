@@ -209,22 +209,14 @@ async function testOverlongChessLineUsesCuratedFallback() {
 
 async function testIllegalChessLineFallsBackToValidatedCuratedContent() {
   const env = {
-    AI: {
-      run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }),
-    },
+    AI: { run: async () => ({ response: makePlan(["e4", "e5", "Nf3", "Qh9"]) }) },
   } as unknown as Env;
-  let rejected = false;
-  try {
-    await generateContent(env, {
-      angle: ANGLES[0],
-      seed: "test seed",
-      recentTitles: [],
-      targetSeconds: 60,
-    });
-  } catch (error) {
-    rejected = String(error).includes("failed quality validation");
-  }
-  assert(rejected, "illegal chess lines must fail after bounded retries; no fallback story is allowed");
+  const result = await generateContent(env, {
+    angle: ANGLES[0], seed: "test seed", recentTitles: [], targetSeconds: 60,
+  });
+  assert(result.contentSource === "curated", "illegal AI chess lines must use curated fallback");
+  assert(validateLine(result.startFen, result.moves).ok, "fallback moves must all be legal");
+  assert(result.segments.length >= 8, "fallback must include enough narration scenes");
 }
 
 async function testModelOutageUsesCuratedFallback() {
