@@ -196,7 +196,7 @@ async function testInvalidAiOutputUsesValidatedCuratedFallback() {
   let calls = 0;
   const env = { AI: { run: async () => { calls += 1; return { response: makePlan(Array.from({ length: 25 }, () => "e4")) }; } } } as unknown as Env;
   const result = await generateContent(env, { angle: ANGLES[0], seed: "invalid line edition 2026-12-02-2", recentTitles: [], recentContent: [], targetSeconds: 60 });
-  assert(calls === 4, "AI attempts must remain bounded before fallback");
+  assert(calls === 2, "AI attempts must remain bounded before fallback");
   assert(result.contentSource === "curated", "invalid AI output must fall back to curated original content");
   assert(validateLine(null, result.moves).ok, "curated fallback chess moves must all be legal");
   assert(result.segments.length >= 8, "curated fallback must include enough scenes for video rendering");
@@ -226,7 +226,7 @@ async function testDuplicateNarrationAndMovesAreRejected() {
   const result = await generateContent(env, { angle: ANGLES[0], seed: "duplicate test edition 2026-12-02-2", recentTitles: [], recentContent: recent, targetSeconds: 60 });
   assert(result.contentSource === "curated", "a repeated AI story must be replaced by a different curated study");
   assert(Boolean(findDuplicateContent({ title: result.title, subtitle: result.subtitle, caption: result.caption, moves: result.moves, segments: result.segments }, recent)) === false, "curated fallback must pass the cross-run duplicate guard");
-  assert(calls === 4, "duplicate AI content must be retried only within the configured bound");
+  assert(calls === 2, "duplicate AI content must be retried only within the configured bound");
 }
 
 function testValidationFeedbackIncludesEveryLegalMove() {
