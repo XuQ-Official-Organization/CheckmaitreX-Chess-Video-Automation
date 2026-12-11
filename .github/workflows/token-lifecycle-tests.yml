@@ -1,0 +1,58 @@
+name: Token lifecycle validation
+
+on:
+  pull_request:
+    branches:
+      - feat/batch-5-social-oauth
+    paths:
+      - "src/token-refresh.ts"
+      - "src/oauth.ts"
+      - "src/connect.ts"
+      - "src/platforms.ts"
+      - "tests/**"
+      - "migrations/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/token-lifecycle-tests.yml"
+  push:
+    branches:
+      - feat/persistent-platform-connections
+    paths:
+      - "src/token-refresh.ts"
+      - "src/oauth.ts"
+      - "src/connect.ts"
+      - "src/platforms.ts"
+      - "tests/**"
+      - "migrations/**"
+      - "package.json"
+      - "tsconfig.json"
+      - ".github/workflows/token-lifecycle-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: OAuth scope regression tests
+        run: npm run test:oauth-scopes
+      - name: Token lifecycle tests
+        run: npm run test:token-lifecycle
+      - name: Facebook token exchange tests
+        run: npm run test:facebook-token-exchange
+      - name: Token lifecycle migration test
+        run: python3 tests/token-lifecycle-migration.test.py
+      - name: Validate migration with ephemeral local D1
+        run: |
+          npx wrangler d1 execute chess-video-db --local --file=./schema.sql
+          npx wrangler d1 execute chess-video-db --local --file=./migrations/0002_token_lifecycle.sql
+          npx wrangler d1 execute chess-video-db --local --command="PRAGMA table_info('social_accounts')"

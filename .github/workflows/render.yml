@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -77,6 +77,24 @@ jobs:
           jq -r '.jobId' job.json > job_id
           jq '{title: .payload.title, subtitle: .payload.subtitle}' job.json > video.json
 
+      - name: Refresh connected platform tokens
+        if: success() && steps.job.outputs.skip == ''
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body -sS -X POST "$WORKER_URL/api/accounts/refresh" \
+            -H "x-api-token: $API_TOKEN" -o accounts.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          accounts = json.loads(Path("accounts.json").read_text())
+          for platform, account in accounts.items():
+              status = "refresh_error" if account.get("refresh_error") else "ready"
+              print(f"{platform}: {status}")
+          PY
+
       - name: Render
         if: steps.job.outputs.skip == ''
         run: python render/render.py payload.json result.json
@@ -103,10 +121,14 @@ jobs:
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
+          # Keep disabled until the account owner explicitly approves X API usage.
+          X_PUBLISH_ENABLED: "false"
         run: |
           set -euo pipefail
-          curl -sS "$WORKER_URL/api/accounts" \
-            -H "x-api-token: $API_TOKEN" -o accounts.json
+          if [ ! -f accounts.json ]; then
+            echo "Platform credentials were not refreshed for this render." >&2
+            exit 1
+          fi
           jq 'keys' accounts.json
           python render/publish.py result.json accounts.json video.json
 

@@ -45,10 +45,11 @@ h1{font-size:19px}a{color:#f6821f}code{background:#161b22;padding:2px 6px;border
   );
 }
 
-interface TokenResponse {
+export interface TokenResponse {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
+  refresh_expires_in?: number;
 }
 
 interface Identity {
@@ -144,26 +145,24 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     return page("Missing parameters", "<p>The callback had no code or state.</p>");
   }
 
+  // Consume OAuth state atomically so simultaneous callbacks cannot reuse it.
   const stored = await env.DB.prepare(
-    "SELECT platform, code_verifier, created_at FROM oauth_states WHERE state = ?",
+    "DELETE FROM oauth_states WHERE state = ? AND platform = ? RETURNING platform, code_verifier, created_at",
   )
-    .bind(state)
+    .bind(state, platform.id)
     .first<{ platform: string; code_verifier: string | null; created_at: string }>();
 
-  if (!stored || stored.platform !== platform.id) {
+  if (!stored) {
     return page(
       "Invalid state",
-      "<p>This authorization link is invalid. Start again from the connect page.</p>",
+      "<p>This authorization link is invalid or has already been used. Start again from the connect page.</p>",
     );
   }
 
   const stateAgeMs = Date.now() - Date.parse(stored.created_at);
   if (!Number.isFinite(stateAgeMs) || stateAgeMs < 0 || stateAgeMs > 10 * 60 * 1000) {
-    await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
     return page("Authorization expired", "<p>The connection request expired. Start again from the connect page.</p>");
   }
-
-  await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
 
   const clientId = envValue(env, platform.clientIdEnv);
   const clientSecret = envValue(env, platform.clientSecretEnv);
@@ -186,6 +185,17 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
     );
   } catch (err) {
     return page("Token exchange failed", `<p>${escapeHtml((err as Error).message)}</p>`);
+  }
+
+  // Facebook's authorization-code exchange yields a short-lived user token.
+  // Exchange it server-side for a long-lived user token before requesting the
+  // Page token, otherwise the stored Page token may inherit a short lifetime.
+  if (platform.id === "facebook") {
+    try {
+      token = await exchangeFacebookLongLivedToken(clientId, clientSecret, token);
+    } catch (err) {
+      return page("Facebook token extension failed", `<p>${escapeHtml((err as Error).message)}</p><p>No account was saved. Return to Connect and try again.</p>`);
+    }
   }
 
   let identity: Identity;
@@ -216,22 +226,33 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
   const refreshToken = token.refresh_token
     ? await encryptToken(passphrase, token.refresh_token)
     : null;
+  const now = Date.now();
   const expiresAt = platform.id !== "facebook" && token.expires_in
-    ? new Date(Date.now() + token.expires_in * 1000).toISOString()
+    ? new Date(now + token.expires_in * 1000).toISOString()
     : null;
+  const refreshExpiresAt = token.refresh_expires_in
+    ? new Date(now + token.refresh_expires_in * 1000).toISOString()
+    : null;
+  const connectedAt = new Date(now).toISOString();
 
   await env.DB.prepare(
-    `INSERT INTO social_accounts (platform, account_name, external_id, access_token, refresh_token, expires_at, scopes, extra, connected_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO social_accounts
+       (platform, account_name, external_id, access_token, refresh_token, expires_at,
+        refresh_expires_at, scopes, extra, connected_at, token_status, last_refreshed_at, last_error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'connected', NULL, NULL)
      ON CONFLICT(platform) DO UPDATE SET
        account_name = excluded.account_name,
        external_id = excluded.external_id,
        access_token = excluded.access_token,
        refresh_token = excluded.refresh_token,
        expires_at = excluded.expires_at,
+       refresh_expires_at = excluded.refresh_expires_at,
        scopes = excluded.scopes,
        extra = excluded.extra,
-       connected_at = excluded.connected_at`,
+       connected_at = excluded.connected_at,
+       token_status = 'connected',
+       last_refreshed_at = NULL,
+       last_error = NULL`,
   )
     .bind(
       platform.id,
@@ -240,9 +261,10 @@ export async function finishOAuth(env: Env, platformId: string, url: URL): Promi
       accessToken,
       refreshToken,
       expiresAt,
+      refreshExpiresAt,
       platform.scopes.join(" "),
       JSON.stringify(identity.extra),
-      new Date().toISOString(),
+      connectedAt,
     )
     .run();
 
@@ -292,9 +314,18 @@ async function exchangeCode(
     // Meta's authorization-code exchange for Facebook Login for Business uses GET.
     const endpoint = new URL(platform.tokenUrl);
     for (const [key, value] of form.entries()) endpoint.searchParams.set(key, value);
-    response = await fetch(endpoint.toString(), { method: "GET", headers: { accept: "application/json" } });
+    response = await fetch(endpoint.toString(), {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
   } else {
-    response = await fetch(platform.tokenUrl, { method: "POST", headers, body: form });
+    response = await fetch(platform.tokenUrl, {
+      method: "POST",
+      headers,
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
   }
   const text = await response.text();
 
@@ -302,23 +333,61 @@ async function exchangeCode(
   try {
     data = JSON.parse(text) as Record<string, unknown>;
   } catch {
-    throw new Error(`token endpoint returned non-JSON: ${text.slice(0, 200)}`);
+    throw new Error(`${platform.label} token endpoint returned a non-JSON response (HTTP ${response.status}).`);
   }
 
   const accessToken = data.access_token;
 
   if (!response.ok || typeof accessToken !== "string") {
-    const message =
-      (data.error_description as string | undefined) ??
-      (data.error as string | undefined) ??
-      (data.message as string | undefined) ??
-      text;
-    throw new Error(`${platform.label} rejected the code: ${String(message).slice(0, 300)}`);
+    const rawCode = typeof data.error === "string" ? data.error : "token_exchange_failed";
+    const safeCode = rawCode.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80) || "token_exchange_failed";
+    throw new Error(`${platform.label} rejected the authorization code (HTTP ${response.status}; ${safeCode}).`);
   }
 
   return {
     access_token: accessToken,
     refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
+    expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
+    refresh_expires_in:
+      typeof data.refresh_expires_in === "number" ? data.refresh_expires_in : undefined,
+  };
+}
+
+export async function exchangeFacebookLongLivedToken(
+  clientId: string,
+  clientSecret: string,
+  shortLivedToken: TokenResponse,
+): Promise<TokenResponse> {
+  const endpoint = new URL("https://graph.facebook.com/v27.0/oauth/access_token");
+  endpoint.searchParams.set("grant_type", "fb_exchange_token");
+  endpoint.searchParams.set("client_id", clientId);
+  endpoint.searchParams.set("client_secret", clientSecret);
+  endpoint.searchParams.set("fb_exchange_token", shortLivedToken.access_token);
+
+  const response = await fetch(endpoint.toString(), {
+    method: "GET",
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const raw = await response.text();
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error("Facebook token extension returned a non-JSON response.");
+  }
+
+  if (!response.ok || typeof data.access_token !== "string") {
+    const providerMessage =
+      (typeof data.error === "object" && data.error !== null &&
+        typeof (data.error as Record<string, unknown>).message === "string")
+        ? String((data.error as Record<string, unknown>).message)
+        : `HTTP ${response.status}`;
+    throw new Error(`Facebook could not issue a long-lived user token: ${providerMessage.slice(0, 180)}`);
+  }
+
+  return {
+    access_token: data.access_token,
     expires_in: typeof data.expires_in === "number" ? data.expires_in : undefined,
   };
 }
@@ -332,14 +401,24 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
 
   if (platform.id === "facebook") {
     const response = await fetch(
-      `https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`,
+      "https://graph.facebook.com/v27.0/me/accounts?fields=id,name,access_token",
+      {
+        headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+        signal: AbortSignal.timeout(20_000),
+      },
     );
-    const data = (await response.json()) as {
+    const data = (await response.json().catch(() => ({}))) as {
       data?: Array<{ id: string; name: string; access_token: string }>;
+      error?: { code?: number };
     };
 
+    if (!response.ok) {
+      throw new Error(`Facebook Page lookup failed (HTTP ${response.status}; code ${data.error?.code ?? "unknown"}).`);
+    }
     const page = data.data?.[0];
-    if (!page) throw new Error("no Facebook Page found for this account");
+    if (!page?.id || !page.name || !page.access_token) {
+      throw new Error("No usable Facebook Page token was returned for this account.");
+    }
 
     return {
       name: page.name,
@@ -352,10 +431,12 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   if (platform.id === "tiktok") {
     const response = await fetch(
       "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,username",
-      { headers: auth },
+      { headers: { ...auth, accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
     );
+    if (!response.ok) throw new Error(`TikTok identity lookup failed (HTTP ${response.status}).`);
     const data = (await response.json()) as {
       data?: { user?: { open_id?: string; display_name?: string; username?: string } };
+      error?: { code?: string };
     };
 
     const user = data.data?.user;
@@ -367,7 +448,11 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
   }
 
   if (platform.id === "x") {
-    const response = await fetch("https://api.x.com/2/users/me", { headers: auth });
+    const response = await fetch("https://api.x.com/2/users/me", {
+      headers: { ...auth, accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`X identity lookup failed (HTTP ${response.status}).`);
     const data = (await response.json()) as { data?: { id?: string; username?: string } };
 
     return {
@@ -379,8 +464,9 @@ async function lookupIdentity(platform: PlatformMeta, accessToken: string): Prom
 
   const response = await fetch(
     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
-    { headers: auth },
+    { headers: { ...auth, accept: "application/json" }, signal: AbortSignal.timeout(20_000) },
   );
+  if (!response.ok) throw new Error(`YouTube channel lookup failed (HTTP ${response.status}).`);
   const data = (await response.json()) as {
     items?: Array<{ id: string; snippet?: { title?: string } }>;
   };
